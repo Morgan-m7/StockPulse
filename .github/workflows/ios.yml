@@ -1,0 +1,88 @@
+name: Build unsigned IPA
+
+on:
+  push:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: macos-15
+    timeout-minutes: 40
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Show Xcode version
+        run: |
+          xcodebuild -version
+          xcrun --sdk iphoneos --show-sdk-version
+
+      - name: Build unsigned device app (arm64)
+        run: |
+          set -euo pipefail
+          xcodebuild \
+            -project StockPulse.xcodeproj \
+            -scheme StockPulse \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            DEVELOPMENT_TEAM="" \
+            ARCHS=arm64 \
+            ONLY_ACTIVE_ARCH=NO \
+            build
+
+      - name: Package IPA
+        run: |
+          set -euo pipefail
+          APP="build/Build/Products/Release-iphoneos/StockPulse.app"
+          test -d "$APP"
+          /usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$APP/Info.plist" || true
+          /usr/bin/lipo -info "$APP/StockPulse" || true
+          ls -la "$APP" | head -20
+
+          rm -rf Payload && mkdir -p Payload
+          cp -R "$APP" Payload/
+          zip -qry StockPulse-unsigned.ipa Payload
+          rm -rf Payload
+
+          cp -R "$APP" StockPulse-adhoc.app
+          codesign --force --deep --sign - StockPulse-adhoc.app || true
+          mkdir -p Payload
+          cp -R StockPulse-adhoc.app Payload/StockPulse.app
+          zip -qry StockPulse-adhoc.ipa Payload || true
+          rm -rf Payload
+
+          ls -la *.ipa
+          shasum -a 256 *.ipa | tee checksums.txt
+
+      - name: Upload artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: StockPulse-ipa
+          path: |
+            StockPulse-unsigned.ipa
+            StockPulse-adhoc.ipa
+            checksums.txt
+          if-no-files-found: error
+
+      - name: Publish release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: build-${{ github.run_number }}
+          name: StockPulse build ${{ github.run_number }}
+          body: |
+            自动构建的未签名 IPA（commit ${{ github.sha }}）
+            - StockPulse-unsigned.ipa：未签名，TrollStore / 自签工具使用
+            - StockPulse-adhoc.ipa：ad-hoc 假签名
+          files: |
+            StockPulse-unsigned.ipa
+            StockPulse-adhoc.ipa
+            checksums.txt
+          fail_on_unmatched_files: false
