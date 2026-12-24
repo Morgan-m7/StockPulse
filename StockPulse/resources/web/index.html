@@ -1,0 +1,1697 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0a1120">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="format-detection" content="telephone=no">
+<title>盘口脉冲 · 本地盘中异动监控</title>
+<style>
+  /* ============================================================
+     盘口脉冲 · 移动端 APP 布局（所有视口统一为单列 App 形态）
+     ============================================================ */
+  :root {
+    --bg: #0a1120; --bg2: #0f1729; --panel: #121b30; --panel2: #17223b;
+    --border: #22304e; --border2: #2e3f63;
+    --text: #e7eefb; --muted: #8b9bb8;
+    --red: #f04a3f; --red2: #ff7a6d; --green: #1fb573; --green2: #35d18b;
+    --gold: #f2b544; --blue: #4a8cff; --purple: #9b7bff;
+    --radius: 16px; --hair: rgba(255,255,255,.055);
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; }
+  body {
+    background:
+      radial-gradient(900px 420px at 30% -8%, #16233f 0%, transparent 70%),
+      radial-gradient(700px 360px at 110% 0%, #1a1f3a 0%, transparent 65%),
+      var(--bg);
+    color: var(--text);
+    font: 13px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", "Microsoft YaHei", "PingFang SC", sans-serif;
+    min-height: 100vh;
+    -webkit-tap-highlight-color: transparent;
+    -webkit-text-size-adjust: 100%;
+    overflow-x: hidden;
+  }
+  a { color: inherit; text-decoration: none; }
+  button { font-family: inherit; }
+  select, input { background: var(--panel2); color: var(--text); border: 1px solid var(--border2); border-radius: 10px; padding: 6px 8px; font-size: 12.5px; outline: none; }
+  .up { color: var(--red); }
+  .down { color: var(--green); }
+  .flat { color: var(--muted); }
+  .mono { font-family: Consolas, "SF Mono", Menlo, monospace; letter-spacing: .2px; }
+  .m-only { display: flex; }
+
+  /* App 容器：内容列固定 480px 居中（手机上满宽），桌面仍呈手机 App 形态 */
+  .app { max-width: 480px; margin: 0 auto; padding: 0 0 calc(96px + env(safe-area-inset-bottom, 0px)); min-height: 100vh; }
+
+  /* ---------- 吸顶顶栏 + 分段导航 ---------- */
+  .topbar {
+    position: sticky; top: 0; z-index: 60;
+    background: rgba(10, 17, 32, .92);
+    -webkit-backdrop-filter: blur(14px); backdrop-filter: blur(14px);
+    border-bottom: 1px solid var(--hair);
+    padding: calc(8px + env(safe-area-inset-top, 0px)) 12px 8px;
+  }
+  .tb-row { display: flex; align-items: center; gap: 8px; }
+  .brand { display: flex; align-items: center; gap: 9px; flex: 1 1 auto; min-width: 0; }
+  .logo {
+    width: 32px; height: 32px; border-radius: 10px; flex: 0 0 auto;
+    background: linear-gradient(135deg, #e6433a, #ff7a3c);
+    display: flex; align-items: center; justify-content: center;
+    font-weight: 800; font-size: 12px; letter-spacing: 1px; color: #fff;
+    box-shadow: 0 3px 12px rgba(240,74,63,.32);
+  }
+  .brand .title { font-size: 15px; font-weight: 700; letter-spacing: .3px; line-height: 1.25; }
+  .brand .sub { font-size: 10.5px; color: #7186a8; line-height: 1.3; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .phase {
+    display: inline-flex; align-items: center; gap: 5px; flex: 0 0 auto;
+    padding: 3px 8px; border-radius: 999px; font-size: 11px; white-space: nowrap;
+    background: rgba(74,140,255,.12); border: 1px solid rgba(74,140,255,.35); color: #c3d6fb;
+  }
+  .phase .dot { width: 6px; height: 6px; border-radius: 50%; background: var(--blue); }
+  .phase.trading { background: rgba(240,74,63,.14); border-color: rgba(240,74,63,.42); color: #ffc7c2; }
+  .phase.trading .dot { background: var(--red); animation: pulse 1.1s infinite; }
+  .phase.closed .dot, .phase.history .dot { background: var(--muted); }
+  .phase.closed, .phase.history { background: rgba(139,155,184,.10); border-color: rgba(139,155,184,.28); color: #a9b8d2; }
+  @keyframes pulse { 0%,100% { opacity: 1; transform: scale(1);} 50% { opacity: .35; transform: scale(1.25);} }
+  .clock { font-family: Consolas, monospace; font-size: 11.5px; color: #8193b3; flex: 0 0 auto; }
+
+  /* 第二行：自动刷新 / 间隔 / 刷新 / 提醒 / 语音 */
+  .rightbar { display: flex; align-items: center; gap: 6px; margin-top: 8px; padding-bottom: 8px; }
+  .rightbar .auto-chip { display: inline-flex; align-items: center; gap: 5px; height: 28px; padding: 0 9px; border-radius: 999px; font-size: 11px; color: #9fb0cd; white-space: nowrap; background: rgba(74,140,255,.10); border: 1px solid rgba(74,140,255,.26); }
+  .rightbar .auto-chip .dot { width: 5px; height: 5px; border-radius: 50%; background: var(--blue); animation: pulse 2s infinite; }
+  .rightbar button { height: 30px; min-width: 34px; padding: 0 9px; border-radius: 9px; font-size: 11.5px; background: rgba(255,255,255,.05); border: 1px solid rgba(255,255,255,.09); color: #cbd6ea; cursor: pointer; }
+  .rightbar button.primary { display: inline-flex; align-items: center; justify-content: center; background: linear-gradient(180deg, #f04a3f, #d83a30); border-color: #e2433a; color: #fff; font-size: 13px; }
+  .rightbar button.primary:active { filter: brightness(.92); }
+  .rightbar button.sm { opacity: .88; }
+  .rightbar .alert-badge {
+    display: inline-flex; align-items: center; justify-content: center; flex: 0 0 auto;
+    min-width: 20px; height: 20px; padding: 0 5px; border-radius: 999px;
+    background: var(--red); color: #fff; font-size: 11px; font-weight: 700;
+    box-shadow: 0 2px 8px rgba(240,74,63,.45);
+  }
+  .rightbar .alert-badge[hidden] { display: none; }
+
+  /* 分段导航（吸顶） */
+  .seg {
+    display: flex; gap: 4px; padding: 3px;
+    background: rgba(255,255,255,.045); border: 1px solid rgba(255,255,255,.06); border-radius: 13px;
+  }
+  .seg-btn {
+    flex: 1 1 0; display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+    height: 34px; border-radius: 10px; border: 1px solid transparent; background: transparent;
+    color: #8fa3c4; font-size: 12.5px; font-weight: 500; cursor: pointer; white-space: nowrap;
+  }
+  .seg-btn .seg-ico { font-style: normal; font-size: 12px; }
+  .seg-btn.active { background: rgba(240,74,63,.18); border-color: rgba(240,74,63,.5); color: #ffd7d3; font-weight: 600; }
+  .seg-btn:active { opacity: .82; }
+
+  /* ---------- 视图切换 ---------- */
+  .view { display: none; padding: 10px 12px 0; }
+  .view.active { display: block; }
+
+  /* ---------- 指数条（2列网格） ---------- */
+  .index-strip { display: flex; flex-direction: column; gap: 8px; padding: 10px 12px 0; }
+  .idx-card {
+    min-width: 0; padding: 11px 13px; border-radius: 16px;
+    display: flex; flex-direction: column; gap: 4px;
+    background: linear-gradient(180deg, rgba(24,35,60,.9), rgba(16,25,44,.9)); border: 1px solid var(--hair);
+  }
+  .idx-card .idx-top { display: flex; align-items: baseline; gap: 8px; }
+  .idx-card .nm { font-size: 12px; color: #8193b3; flex: 0 0 auto; }
+  .idx-card .px { margin-left: auto; font-size: 26px; font-weight: 800; font-family: Consolas, monospace; line-height: 1.15; }
+  .idx-card .pct { font-size: 13px; font-weight: 700; font-family: Consolas, monospace; flex: 0 0 auto; min-width: 58px; text-align: right; }
+  .idx-card .amt { display: none; }
+  .idx-amt { display: flex; align-items: baseline; gap: 6px 10px; flex-wrap: wrap; font-size: 11.5px; color: #7d8fae; font-variant-numeric: tabular-nums; }
+  .idx-amt .amt-now b { color: #e7eefb; font-weight: 700; font-family: Consolas, monospace; font-size: 12px; }
+  .idx-amt .amt-prev { color: #7186a8; }
+  .idx-amt .amt-ratio { margin-left: auto; padding: 1px 7px; border-radius: 999px; font-size: 10.5px; font-weight: 600; line-height: 16px; white-space: nowrap; }
+  .idx-amt .amt-ratio.vol-up { background: rgba(240,74,63,.16); border: 1px solid rgba(240,74,63,.45); color: #ffb3ad; }
+  .idx-amt .amt-ratio.vol-down { background: rgba(31,181,115,.14); border: 1px solid rgba(31,181,115,.42); color: #7fe0b0; }
+  .breadth { grid-column: 1 / -1; padding: 9px 11px; border-radius: 14px; background: rgba(255,255,255,.035); border: 1px solid var(--hair); }
+  .breadth .nums { display: flex; justify-content: space-between; font-size: 11px; margin-bottom: 5px; font-variant-numeric: tabular-nums; }
+
+  /* ---------- 卡片 / 标题 ---------- */
+  .card-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; margin: 2px 2px 8px; }
+  .card-head h2 { margin: 0; font-size: 15px; font-weight: 700; display: flex; align-items: baseline; gap: 6px; flex-wrap: wrap; }
+  .card-head .hint { font-size: 11px; font-weight: 400; color: #7186a8; }
+  .card {
+    background: rgba(255,255,255,.03); border: 1px solid var(--hair); border-radius: var(--radius);
+    padding: 12px; margin-top: 10px; min-width: 0;
+  }
+  .card h3 { margin: 0 0 8px; font-size: 13px; font-weight: 600; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+  .card h3::before { content: ""; width: 3px; height: 13px; border-radius: 2px; background: var(--red); }
+  .card h3 .hint { font-weight: 400; font-size: 11px; color: var(--muted); margin-left: auto; }
+  .empty { padding: 26px 10px; text-align: center; color: var(--muted); font-size: 13px; }
+  .tag { display: inline-block; padding: 0 6px; border-radius: 999px; font-size: 10.5px; border: 1px solid transparent; line-height: 1.7; white-space: nowrap; }
+  .board-tag { background: rgba(240,74,63,.16); border-color: rgba(240,74,63,.45); color: #ffb3ad; }
+  .tag-concept { background: rgba(155,123,255,.12); border-color: rgba(155,123,255,.35); color: #cfc1ff; }
+  .tag-industry { background: rgba(74,140,255,.12); border-color: rgba(74,140,255,.35); color: #a9c8ff; }
+  .tag-yizi { background: rgba(242,181,68,.14); border-color: rgba(242,181,68,.45); color: var(--gold); }
+  .tag-tzi { background: rgba(155,123,255,.14); border-color: rgba(155,123,255,.45); color: #c9b8ff; }
+  .tag-huan { background: rgba(74,140,255,.12); border-color: rgba(74,140,255,.4); color: #a9c8ff; }
+  .group-name { font-size: 14.5px; font-weight: 700; color: #fff; }
+  .group-meta { font-size: 11px; color: #8193b3; }
+
+  /* ---------- 板块异动：固定默认条件胶囊（不可点击） ---------- */
+  .bf-bar { display: flex; align-items: center; gap: 8px; margin-bottom: 10px; }
+  .bf-cond {
+    display: inline-flex; align-items: center; gap: 6px; flex: 0 0 auto;
+    height: 28px; padding: 0 10px; border-radius: 999px;
+    font-size: 11.5px; font-weight: 500; color: #9fb0cd; white-space: nowrap;
+    background: rgba(74,140,255,.10); border: 1px solid rgba(74,140,255,.26);
+    user-select: none;
+  }
+  .bf-cond .dot { width: 5px; height: 5px; border-radius: 50%; background: var(--blue); flex: 0 0 auto; }
+  .bf-stat { flex: 1 1 0; min-width: 0; text-align: right; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 11.5px; color: #7d8fae; }
+  .bf-src { flex: 0 0 auto; padding: 2px 7px; border-radius: 999px; font-size: 10.5px; line-height: 16px; white-space: nowrap; background: rgba(74,140,255,.14); border: 1px solid rgba(74,140,255,.4); color: #a9c8ff; }
+  .bf-src[hidden] { display: none; }
+
+  /* ---------- 最强异动 / 板块卡片 ---------- */
+  .strongest-grid { display: grid; grid-template-columns: 1fr; gap: 8px; margin-bottom: 10px; }
+  .strongest-card { background: linear-gradient(180deg, rgba(38,29,12,.8), rgba(20,26,44,.92)); border: 1px solid rgba(242,181,68,.45); border-radius: var(--radius); padding: 10px 12px; min-width: 0; }
+  .strongest-label { font-size: 11px; color: var(--gold); margin-bottom: 3px; }
+  .strongest-line { display: flex; align-items: baseline; gap: 7px; flex-wrap: wrap; }
+  .strongest-name { font-size: 15px; font-weight: 800; color: #fff; }
+  .strongest-name.clickable:active { color: var(--blue); }
+  .strongest-gain { font-family: Consolas, monospace; font-size: 15px; font-weight: 800; color: var(--red); }
+  .groups-grid { display: grid; grid-template-columns: 1fr; gap: 10px; }
+  .board-card { background: rgba(255,255,255,.03); border: 1px solid var(--hair); border-radius: var(--radius); padding: 12px; min-width: 0; }
+  .board-head { display: flex; align-items: baseline; gap: 6px; flex-wrap: wrap; margin-bottom: 6px; }
+  .board-gain { margin-left: auto; font-family: Consolas, monospace; font-size: 17px; font-weight: 800; color: var(--red); white-space: nowrap; }
+  .board-chg { font-family: Consolas, monospace; font-size: 12px; white-space: nowrap; }
+  .board-meta { font-size: 11.5px; color: #8193b3; margin-bottom: 6px; line-height: 1.5; }
+  .board-desc { font-size: 11.5px; color: #cdd8ee; line-height: 1.55; padding: 8px 10px; background: rgba(74,140,255,.06); border-left: 2px solid rgba(240,74,63,.6); border-radius: 10px; margin-bottom: 8px; }
+  .board-leaders { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 4px; }
+  .board-leader { display: inline-flex; gap: 6px; align-items: baseline; padding: 4px 9px; border-radius: 9px; background: #17233d; border: 1px solid var(--border2); font-size: 10.5px; color: var(--muted); }
+  .board-leader b { color: #e9f0ff; font-size: 11.5px; }
+  .board-news { font-size: 11px; color: #a9b8d6; line-height: 1.5; margin-top: 4px; }
+  .board-news a { color: #9fc1ff; }
+  .board-strong-tag { background: rgba(242,181,68,.18); border-color: rgba(242,181,68,.55); color: var(--gold); }
+
+  /* ---------- 表格（APP 内横滑卡片） ---------- */
+  .table-scroll { overflow-x: auto; -webkit-overflow-scrolling: touch; border-radius: 12px; border: 1px solid var(--hair); background: rgba(255,255,255,.02); }
+  .table-scroll table { border-collapse: collapse; width: max-content; min-width: 100%; font-size: 11.5px; }
+  .table-scroll thead th { position: sticky; top: 0; background: #141f36; color: #8193b3; font-weight: 500; padding: 8px 9px; text-align: left; white-space: nowrap; border-bottom: 1px solid rgba(255,255,255,.075); font-size: 11.5px; }
+  .table-scroll tbody td { padding: 8px 9px; border-bottom: 1px solid rgba(255,255,255,.045); white-space: nowrap; }
+  .table-scroll tbody tr:last-child td { border-bottom: 0; }
+  .table-scroll td.num { text-align: right; font-family: Consolas, monospace; }
+  .table-scroll td.reason { white-space: normal; min-width: 170px; max-width: 230px; line-height: 1.45; color: #cdd8ee; font-size: 11px; }
+
+  /* ---------- 消息面 ---------- */
+  .news-tabs { display: flex; gap: 6px; margin-bottom: 4px; }
+  .news-tabs .chip { flex: 0 0 auto; padding: 5px 12px; border-radius: 999px; font-size: 12px; cursor: pointer; background: rgba(255,255,255,.05); border: 1px solid rgba(255,255,255,.08); color: #93a3c0; }
+  .news-tabs .chip.active { background: rgba(240,74,63,.16); border-color: rgba(240,74,63,.5); color: #ffd0cc; }
+  .news-row { display: flex; gap: 6px; align-items: baseline; padding: 8px 2px; font-size: 12px; border-bottom: 1px dashed #1c2947; }
+  .news-row:last-child { border-bottom: 0; }
+  .news-row .t { flex: 0 0 42px; color: var(--muted); font-family: Consolas, monospace; font-size: 11px; }
+  .news-row .src { flex: 0 0 48px; color: #7f92b3; font-size: 11px; }
+  .news-row .ttl { color: #dbe5f7; line-height: 1.5; font-size: 12px; }
+  .news-row a.ttl { color: #9fc1ff; }
+
+  /* ---------- 涨跌停实时池 ---------- */
+  .pool-stats { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin-bottom: 10px; }
+  .kpi-card { padding: 10px 12px; border-radius: var(--radius); background: rgba(255,255,255,.035); border: 1px solid var(--hair); }
+  .kpi-card .k-label { font-size: 11px; color: #8193b3; display: flex; align-items: center; gap: 5px; }
+  .kpi-card .k-label::before { content: ""; width: 5px; height: 5px; border-radius: 50%; background: var(--blue); }
+  .kpi-card.red .k-label::before { background: var(--red); }
+  .kpi-card.green .k-label::before { background: var(--green); }
+  .kpi-card.gold .k-label::before { background: var(--gold); }
+  .kpi-card .k-value { font-size: 21px; font-weight: 800; font-family: Consolas, monospace; line-height: 1.25; margin-top: 2px; }
+  .kpi-card .k-sub { font-size: 10.5px; color: #6f81a1; margin-top: 1px; }
+  .kpi-card.red .k-value { color: var(--red2); }
+  .kpi-card.green .k-value { color: var(--green2); }
+  .kpi-card.gold .k-value { color: var(--gold); }
+  .kpi-card.blue .k-value { color: #a9c8ff; }
+
+  .pool-seg { display: flex; gap: 4px; padding: 3px; background: rgba(255,255,255,.045); border: 1px solid rgba(255,255,255,.06); border-radius: 13px; margin-bottom: 10px; }
+  .pool-seg button { flex: 1 1 0; display: inline-flex; align-items: center; justify-content: center; gap: 5px; height: 34px; border-radius: 10px; border: 1px solid transparent; background: transparent; color: #8fa3c4; font-size: 12.5px; font-weight: 500; cursor: pointer; white-space: nowrap; }
+  .pool-seg button b { font-size: 10.5px; font-weight: 600; padding: 0 5px; border-radius: 999px; background: rgba(255,255,255,.07); color: #9fb0cd; line-height: 16px; }
+  .pool-seg button.active { background: rgba(240,74,63,.18); border-color: rgba(240,74,63,.5); color: #ffd7d3; font-weight: 600; }
+  .pool-seg button.active b { background: rgba(240,74,63,.34); color: #ffd7d3; }
+
+  .pool-body { display: flex; flex-direction: column; gap: 8px; }
+  .stock-row {
+    display: grid; grid-template-columns: 1fr auto; gap: 2px 8px; align-items: center;
+    padding: 10px 12px; border-radius: 14px;
+    background: rgba(255,255,255,.03); border: 1px solid var(--hair);
+    cursor: pointer;
+  }
+  .stock-row:active { background: rgba(255,255,255,.06); }
+  .sr-l { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; min-width: 0; }
+  .sr-name { font-size: 14px; font-weight: 700; color: #fff; }
+  .sr-code { font-family: Consolas, monospace; font-size: 11px; color: #7186a8; }
+  .sr-r { display: flex; flex-direction: column; align-items: flex-end; gap: 1px; text-align: right; }
+  .sr-pct { font-family: Consolas, monospace; font-size: 14px; font-weight: 700; }
+  .sr-sub { font-size: 10.5px; color: #7186a8; white-space: nowrap; }
+  .sr-reason { grid-column: 1 / -1; font-size: 11.5px; color: #8193b3; line-height: 1.45; margin-top: 3px; }
+
+  /* ---------- 盘中提醒（底部抽屉） ---------- */
+  .alert-mask { display: none; }
+  body.alert-open .alert-mask { display: block; position: fixed; inset: 0; z-index: 140; background: rgba(3,7,16,.55); }
+  .alerts-ticker {
+    position: fixed; left: 50%; transform: translate(-50%, 110%); bottom: 0; z-index: 170;
+    width: 100%; max-width: 480px; max-height: 62dvh; display: flex; flex-direction: column;
+    background: #131d33; border: 1px solid rgba(255,255,255,.10); border-bottom: 0;
+    border-radius: 20px 20px 0 0; box-shadow: 0 -18px 44px rgba(0,0,0,.55);
+    padding-bottom: env(safe-area-inset-bottom, 0px);
+    transition: transform .28s cubic-bezier(.32,.72,0,1), visibility .28s;
+    visibility: hidden; overflow: hidden;
+  }
+  .alerts-ticker.show { transform: translate(-50%, 0); visibility: visible; }
+  .alerts-ticker::before { content: ""; flex: 0 0 auto; align-self: center; width: 36px; height: 4px; border-radius: 999px; background: rgba(255,255,255,.16); margin: 8px 0 2px; }
+  .at-head { display: flex; align-items: center; gap: 8px; padding: 6px 16px 10px; font-size: 14px; font-weight: 600; }
+  .at-head .at-count { color: #8193b3; font-weight: 400; font-size: 12px; }
+  .at-head button { background: transparent; border: 0; color: #8193b3; cursor: pointer; font-size: 12px; padding: 4px 6px; }
+  .at-head #closeAlerts { margin-left: auto; border: 1px solid rgba(255,255,255,.1); border-radius: 999px; padding: 2px 10px; font-size: 12px; }
+  .at-list { overflow: auto; padding: 0 12px 12px; }
+  .at-item { display: flex; gap: 8px; align-items: flex-start; padding: 8px 6px; border-radius: 10px; font-size: 12.5px; border-top: 1px solid rgba(255,255,255,.05); }
+  .at-item:first-child { border-top: 0; }
+  .at-item .t { color: #8193b3; font-family: Consolas, monospace; font-size: 11px; flex: 0 0 50px; padding-top: 1px; }
+  .at-item .kind { flex: 0 0 auto; font-size: 10.5px; padding: 0 6px; border-radius: 999px; border: 1px solid transparent; line-height: 1.7; }
+  .at-item .txt { color: #dbe5f7; line-height: 1.45; flex: 1; min-width: 0; }
+  .at-item.zt .kind { background: rgba(240,74,63,.18); border-color: rgba(240,74,63,.5); color: #ffb3ad; }
+  .at-item.reseal .kind { background: rgba(155,123,255,.18); border-color: rgba(155,123,255,.5); color: #c9b8ff; }
+  .at-item.zb .kind { background: rgba(242,181,68,.18); border-color: rgba(242,181,68,.5); color: var(--gold); }
+  .at-item.dt .kind { background: rgba(31,181,115,.18); border-color: rgba(31,181,115,.5); color: var(--green2); }
+  .at-item.board .kind { background: rgba(255,159,67,.18); border-color: rgba(255,159,67,.5); color: #ffb45e; }
+  .at-item.news .kind { background: rgba(74,140,255,.18); border-color: rgba(74,140,255,.5); color: #a9c8ff; }
+
+  /* ---------- toasts ---------- */
+  .toasts { position: fixed; top: calc(10px + env(safe-area-inset-top, 0px)); left: 50%; transform: translateX(-50%); z-index: 200; display: flex; flex-direction: column; gap: 8px; align-items: center; pointer-events: none; width: calc(100% - 24px); max-width: 456px; }
+  .toast { padding: 8px 16px; border-radius: 999px; font-size: 12.5px; font-weight: 600; background: rgba(20,28,48,.96); border: 1px solid var(--border2); color: var(--text); box-shadow: 0 8px 24px rgba(0,0,0,.4); animation: toast-in .18s ease; max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .toast.zt { border-color: rgba(240,74,63,.65); color: #ffb3ad; }
+  .toast.reseal { border-color: rgba(155,123,255,.65); color: #c9b8ff; }
+  .toast.zb { border-color: rgba(242,181,68,.65); color: var(--gold); }
+  .toast.dt { border-color: rgba(31,181,115,.65); color: var(--green2); }
+  .toast.board { border-color: rgba(255,159,67,.65); color: #ffb45e; }
+  .toast.news { border-color: rgba(74,140,255,.65); color: #a9c8ff; }
+  @keyframes toast-in { from { opacity: 0; transform: translateY(-8px);} to { opacity: 1; transform: translateY(0);} }
+
+  /* 桌面（>760px）：仍保持 App 形态，只给外壳加一点边距和阴影 */
+  @media (min-width: 761px) {
+    body { background: #060b16; }
+    .app {
+      max-width: 480px; min-height: 100vh;
+      background: var(--bg);
+      box-shadow: 0 0 0 1px rgba(255,255,255,.05), 0 24px 80px rgba(0,0,0,.55);
+    }
+    .topbar { border-radius: 0 0 18px 18px; }
+    .alerts-ticker { border-radius: 20px 20px 0 0; }
+  }
+
+  @media (max-width: 360px) {
+    .brand .sub { display: none; }
+    .seg-btn { font-size: 12px; gap: 4px; }
+    .idx-card .px { font-size: 15px; }
+    .kpi-card .k-value { font-size: 19px; }
+  }
+
+  /* ============================================================
+     补充：APP 列表组件 & 表格细节
+     ============================================================ */
+  .card h3 .hint { flex: 0 0 auto; }
+  .card h3 { padding-right: 2px; }
+
+  /* 强势榜 / 异动个股：APP 卡片列表（替代宽表格） */
+  .mini-list { display: flex; flex-direction: column; gap: 6px; }
+  .mini-row {
+    display: flex; align-items: center; gap: 9px; padding: 8px 10px;
+    border-radius: 12px; background: rgba(255,255,255,.03); border: 1px solid var(--hair);
+    cursor: pointer;
+  }
+  .mini-row:active { background: rgba(255,255,255,.06); }
+  .mini-idx { flex: 0 0 18px; text-align: center; font-family: Consolas, monospace; font-size: 12px; font-weight: 700; color: var(--gold); }
+  .mini-main { flex: 1 1 auto; min-width: 0; }
+  .mini-l1 { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+  .mini-l1 b { font-size: 13.5px; font-weight: 700; color: #fff; }
+  .mini-pct { margin-left: auto; font-family: Consolas, monospace; font-size: 13px; font-weight: 700; }
+  .mini-l2 { font-size: 11px; color: #7186a8; margin-top: 1px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .mini-r { flex: 0 0 auto; display: flex; flex-direction: column; align-items: flex-end; font-family: Consolas, monospace; font-size: 11.5px; }
+  .mini-price { color: #7186a8; font-size: 10.5px; }
+
+  /* 表格内单行省略 + 横滑提示 */
+  .reason-one { display: inline-block; max-width: 150px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: bottom; }
+  .scroll-tip { display: none; }
+  .table-scroll { position: relative; }
+  .table-scroll > .scroll-tip {
+    display: block; position: sticky; left: 0; width: 100%;
+    font-size: 10.5px; color: #62738f; text-align: right;
+    padding: 4px 8px; background: rgba(10,17,32,.55);
+  }
+  .table-scroll td.reason { white-space: nowrap; }
+  .table-scroll td.reason .reason-one { max-width: 150px; }
+
+  /* 指数条暂无数据态不要空卡片太大 */
+  .idx-card .nm { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+
+  /* ============================================================
+     UI v3 · 移动端 APP 设计系统（iPhone 13 优先 / 375-430pt 通用）
+     ============================================================ */
+  body {
+    background:
+      radial-gradient(1100px 480px at 20% -12%, #14233f 0%, transparent 68%),
+      radial-gradient(820px 380px at 118% -4%, #1a1e3c 0%, transparent 62%),
+      #080e1a;
+    font-size: 13px;
+    line-height: 1.5;
+  }
+  .app { max-width: 430px; margin: 0 auto; padding: 0 0 calc(100px + env(safe-area-inset-bottom, 0px)); }
+  @media (min-width: 761px) {
+    body { background: #05080f; }
+    .app { max-width: 430px; background: #080e1a; box-shadow: 0 0 0 1px rgba(255,255,255,.05), 0 30px 90px rgba(0,0,0,.6); }
+  }
+
+  /* ---------- 顶栏（吸顶） ---------- */
+  .topbar {
+    position: sticky; top: 0; z-index: 60;
+    padding: calc(8px + env(safe-area-inset-top, 0px)) 14px 9px;
+    background: linear-gradient(180deg, rgba(8,14,26,.96), rgba(8,14,26,.88));
+    -webkit-backdrop-filter: saturate(160%) blur(18px); backdrop-filter: saturate(160%) blur(18px);
+    border-bottom: 1px solid rgba(255,255,255,.055);
+  }
+  .tb-row { display: flex; align-items: center; gap: 8px; }
+  .brand { display: flex; align-items: center; gap: 9px; flex: 1 1 auto; min-width: 0; }
+  .logo {
+    width: 34px; height: 34px; border-radius: 11px; flex: 0 0 auto;
+    background: linear-gradient(140deg, #ff6a3d 0%, #e6382f 55%, #c92a24 100%);
+    display: flex; align-items: center; justify-content: center;
+    font-weight: 800; font-size: 11px; letter-spacing: 1px; color: #fff;
+    box-shadow: 0 4px 14px rgba(230,56,47,.38), inset 0 1px 0 rgba(255,255,255,.28);
+  }
+  .brand .title { font-size: 15.5px; font-weight: 700; letter-spacing: .4px; line-height: 1.2; color: #f4f8ff; }
+  .brand .sub { font-size: 10px; color: #6d81a6; line-height: 1.35; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .phase {
+    display: inline-flex; align-items: center; gap: 5px; flex: 0 0 auto;
+    padding: 4px 9px; border-radius: 999px; font-size: 10.5px; font-weight: 600; white-space: nowrap;
+    background: rgba(74,140,255,.12); border: 1px solid rgba(74,140,255,.32); color: #bcd2fb;
+  }
+  .phase .dot { width: 6px; height: 6px; border-radius: 50%; background: #5b96ff; }
+  .phase.trading { background: rgba(240,74,63,.16); border-color: rgba(240,74,63,.46); color: #ffc9c4; }
+  .phase.trading .dot { background: #ff6a5e; animation: pulse 1.2s infinite; }
+  .phase.closed, .phase.history { background: rgba(139,155,184,.10); border-color: rgba(139,155,184,.24); color: #a7b6d0; }
+  .phase.closed .dot, .phase.history .dot { background: #8b9bb8; }
+  .phase.lunch { background: rgba(242,181,68,.14); border-color: rgba(242,181,68,.4); color: #ffe0a6; }
+  .phase.lunch .dot { background: #f2b544; }
+  .clock { font-family: Consolas, "SF Mono", monospace; font-size: 11px; color: #7a8cad; flex: 0 0 auto; letter-spacing: .3px; }
+
+  /* 第二行：状态胶囊 + 刷新/提醒/语音 */
+  .rightbar { display: flex; align-items: center; gap: 6px; margin-top: 9px; }
+  .rightbar .auto-chip {
+    display: inline-flex; align-items: center; gap: 5px; height: 30px; padding: 0 10px;
+    border-radius: 999px; font-size: 11px; font-weight: 600; color: #9fb4d8;
+    background: rgba(74,140,255,.10); border: 1px solid rgba(74,140,255,.26);
+  }
+  .rightbar .auto-chip .dot { width: 5px; height: 5px; border-radius: 50%; background: #5b96ff; animation: pulse 2.2s infinite; }
+  .rightbar .last-upd { font-size: 10.5px; color: #66799c; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .rightbar button {
+    height: 34px; min-width: 46px; padding: 0 11px; border-radius: 10px; font-size: 11.5px; font-weight: 600;
+    background: rgba(255,255,255,.045); border: 1px solid rgba(255,255,255,.085); color: #c3d0e8;
+    display: inline-flex; align-items: center; justify-content: center; cursor: pointer;
+    transition: transform .12s ease, background .15s ease;
+  }
+  .rightbar button:active { transform: scale(.94); background: rgba(255,255,255,.08); }
+  .rightbar button.primary { background: linear-gradient(180deg, #ff5a48, #d6332a); border-color: #e64439; color: #fff; min-width: 46px; }
+  .rightbar button.ghost { background: transparent; border-color: transparent; color: #8fa3c4; }
+  .rightbar .alert-badge {
+    display: inline-flex; align-items: center; justify-content: center; flex: 0 0 auto;
+    min-width: 20px; height: 20px; padding: 0 6px; border-radius: 999px;
+    background: linear-gradient(180deg, #ff5548, #e0352b); color: #fff; font-size: 11px; font-weight: 700;
+    box-shadow: 0 3px 10px rgba(230,56,47,.42); cursor: pointer;
+  }
+  .rightbar .alert-badge[hidden] { display: none; }
+
+  /* 分段导航（吸顶） */
+  .seg {
+    display: flex; gap: 4px; padding: 4px; margin-top: 10px;
+    background: rgba(255,255,255,.035); border: 1px solid rgba(255,255,255,.06); border-radius: 14px;
+  }
+  .seg-btn {
+    flex: 1 1 0; display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+    height: 38px; border-radius: 11px; border: 1px solid transparent; background: transparent;
+    color: #8598b8; font-size: 13px; font-weight: 600; cursor: pointer; white-space: nowrap;
+    transition: color .15s ease, background .15s ease;
+  }
+  .seg-btn.active {
+    background: linear-gradient(180deg, rgba(240,74,63,.26), rgba(240,74,63,.16));
+    border-color: rgba(240,74,63,.46); color: #ffe2de;
+    box-shadow: 0 2px 10px rgba(240,74,63,.16);
+  }
+  .seg-btn:active { opacity: .85; }
+
+  /* 视图 */
+  .view { display: none; padding: 12px 14px 0; }
+  .view.active { display: block; animation: view-in .2s ease; }
+  @keyframes view-in { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+
+  /* 视图内分段（异动 / 涨幅榜 / 个股 / 消息） */
+  .subseg { display: flex; gap: 6px; margin-bottom: 10px; overflow-x: auto; scrollbar-width: none; }
+  .subseg::-webkit-scrollbar { display: none; }
+  .subseg-btn {
+    flex: 1 1 0; min-width: 64px; height: 32px; border-radius: 999px; font-size: 12px; font-weight: 600;
+    background: rgba(255,255,255,.04); border: 1px solid rgba(255,255,255,.07); color: #8598b8;
+    cursor: pointer; white-space: nowrap;
+  }
+  .subseg-btn.active { background: rgba(74,140,255,.16); border-color: rgba(74,140,255,.4); color: #c9dcff; }
+  .sub-hidden { display: none !important; }
+
+  /* ---------- 上证指数卡片 ---------- */
+  .index-strip { display: flex; flex-direction: column; gap: 8px; padding: 12px 14px 0; }
+  .idx-card {
+    min-width: 0; padding: 13px 15px; border-radius: 18px;
+    display: flex; flex-direction: column; gap: 7px;
+    background: linear-gradient(160deg, rgba(26,38,66,.96), rgba(15,23,42,.96));
+    border: 1px solid rgba(255,255,255,.07);
+    box-shadow: 0 8px 24px rgba(0,0,0,.28);
+  }
+  .idx-card .idx-top { display: flex; align-items: baseline; gap: 8px; }
+  .idx-card .nm { font-size: 12px; color: #8598b8; flex: 0 0 auto; letter-spacing: .3px; }
+  .idx-card .nm::before { content: ""; display: inline-block; width: 5px; height: 5px; border-radius: 50%; background: #5b96ff; margin-right: 5px; vertical-align: 1px; }
+  .idx-card .px { margin-left: auto; font-size: 30px; font-weight: 800; font-family: Consolas, "SF Mono", monospace; line-height: 1.05; letter-spacing: -.5px; }
+  .idx-card .pct { font-size: 13.5px; font-weight: 700; font-family: Consolas, "SF Mono", monospace; flex: 0 0 auto; min-width: 58px; text-align: right; }
+  .idx-card .amt { display: none; }
+  .idx-amt { display: flex; align-items: baseline; gap: 4px 10px; flex-wrap: wrap; font-size: 11.5px; color: #7a8cad; font-variant-numeric: tabular-nums; padding-top: 6px; border-top: 1px dashed rgba(255,255,255,.07); }
+  .idx-amt .amt-now b { color: #eef4ff; font-weight: 700; font-family: Consolas, monospace; font-size: 12px; }
+  .idx-amt .amt-prev { color: #6d81a6; }
+  .idx-amt .amt-prev b { font-family: Consolas, monospace; font-weight: 700; font-size: 12px; }
+  .idx-amt .amt-prev b.vol-up { color: #ff7a6d; }
+  .idx-amt .amt-prev b.vol-down { color: #35d18b; }
+  .idx-amt .amt-ratio { margin-left: auto; padding: 2px 8px; border-radius: 999px; font-size: 10.5px; font-weight: 700; line-height: 15px; white-space: nowrap; }
+  .idx-amt .amt-ratio.vol-up { background: rgba(240,74,63,.16); border: 1px solid rgba(240,74,63,.45); color: #ffb3ad; }
+  .idx-amt .amt-ratio.vol-down { background: rgba(31,181,115,.14); border: 1px solid rgba(31,181,115,.42); color: #7fe0b0; }
+
+  /* ---------- 卡片 / 标题 ---------- */
+  .card-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; margin: 2px 2px 9px; }
+  .card-head h2 { margin: 0; font-size: 15px; font-weight: 700; display: flex; align-items: baseline; gap: 7px; flex-wrap: wrap; }
+  .card-head .hint { font-size: 11px; font-weight: 400; color: #6d81a6; }
+  .card {
+    background: rgba(255,255,255,.028); border: 1px solid rgba(255,255,255,.06); border-radius: 18px;
+    padding: 13px 14px; margin-top: 10px; min-width: 0;
+  }
+  .card h3 { margin: 0 0 10px; font-size: 13.5px; font-weight: 700; display: flex; align-items: center; gap: 7px; flex-wrap: wrap; color: #e9f0fd; }
+  .card h3::before { content: ""; width: 3px; height: 14px; border-radius: 2px; background: linear-gradient(180deg, #ff6a3d, #e6382f); }
+  .card h3 .hint { font-weight: 400; font-size: 10.5px; color: #6d81a6; margin-left: auto; }
+  .empty { padding: 26px 10px; text-align: center; color: #7a8cad; font-size: 12.5px; }
+
+  /* 标签 */
+  .tag { display: inline-block; padding: 0 6px; border-radius: 999px; font-size: 10.5px; border: 1px solid transparent; line-height: 1.7; white-space: nowrap; font-weight: 500; }
+  .board-tag { background: rgba(240,74,63,.16); border-color: rgba(240,74,63,.45); color: #ffb3ad; }
+  .tag-concept { background: rgba(155,123,255,.13); border-color: rgba(155,123,255,.36); color: #cfc1ff; }
+  .tag-industry { background: rgba(74,140,255,.12); border-color: rgba(74,140,255,.35); color: #a9c8ff; }
+  .tag-yizi { background: rgba(242,181,68,.14); border-color: rgba(242,181,68,.45); color: #f2b544; }
+  .tag-tzi { background: rgba(155,123,255,.14); border-color: rgba(155,123,255,.45); color: #c9b8ff; }
+  .tag-huan { background: rgba(74,140,255,.12); border-color: rgba(74,140,255,.4); color: #a9c8ff; }
+  .group-name { font-size: 15px; font-weight: 700; color: #f4f8ff; letter-spacing: .2px; }
+  .group-meta { font-size: 11px; color: #7a8cad; }
+
+  /* ---------- 板块异动：固定条件胶囊 ---------- */
+  .bf-bar { display: flex; align-items: center; gap: 8px; margin-bottom: 10px; }
+  .bf-cond {
+    display: inline-flex; align-items: center; gap: 6px; flex: 0 0 auto;
+    height: 30px; padding: 0 11px; border-radius: 999px;
+    font-size: 11.5px; font-weight: 600; color: #a9c2ee; white-space: nowrap;
+    background: rgba(74,140,255,.10); border: 1px solid rgba(74,140,255,.26);
+  }
+  .bf-cond .dot { width: 5px; height: 5px; border-radius: 50%; background: #5b96ff; flex: 0 0 auto; }
+  .bf-stat { flex: 1 1 0; min-width: 0; text-align: right; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 11.5px; color: #6d81a6; }
+  .bf-src { flex: 0 0 auto; padding: 3px 8px; border-radius: 999px; font-size: 10.5px; line-height: 15px; white-space: nowrap; background: rgba(74,140,255,.14); border: 1px solid rgba(74,140,255,.4); color: #a9c8ff; }
+  .bf-src[hidden] { display: none; }
+
+  /* ---------- 最强异动 / 板块卡片 ---------- */
+  .strongest-grid { display: grid; grid-template-columns: 1fr; gap: 8px; margin-bottom: 10px; }
+  .strongest-card {
+    background: linear-gradient(160deg, rgba(58,42,14,.72), rgba(22,28,48,.94));
+    border: 1px solid rgba(242,181,68,.42); border-radius: 16px; padding: 11px 13px; min-width: 0;
+    box-shadow: 0 6px 18px rgba(0,0,0,.22);
+  }
+  .strongest-label { font-size: 10.5px; font-weight: 600; color: #f2b544; letter-spacing: .4px; margin-bottom: 4px; }
+  .strongest-line { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }
+  .strongest-name { font-size: 16px; font-weight: 800; color: #fff; }
+  .strongest-name.clickable:active { color: #a9c8ff; }
+  .strongest-gain { font-family: Consolas, monospace; font-size: 16px; font-weight: 800; color: #ff7a6d; }
+
+  .groups-grid { display: grid; grid-template-columns: 1fr; gap: 10px; }
+  .board-card {
+    background: linear-gradient(180deg, rgba(255,255,255,.036), rgba(255,255,255,.02));
+    border: 1px solid rgba(255,255,255,.065); border-radius: 18px; padding: 13px 14px; min-width: 0;
+  }
+  .board-head { display: flex; align-items: baseline; gap: 7px; flex-wrap: wrap; margin-bottom: 7px; }
+  .board-gain { margin-left: auto; font-family: Consolas, monospace; font-size: 17px; font-weight: 800; color: #ff7a6d; white-space: nowrap; }
+  .board-chg { font-family: Consolas, monospace; font-size: 12px; white-space: nowrap; font-weight: 600; }
+  .board-meta { font-size: 11.5px; color: #7a8cad; margin-bottom: 7px; line-height: 1.55; }
+  .board-desc {
+    font-size: 11.5px; color: #c9d5ec; line-height: 1.6; padding: 9px 11px;
+    background: rgba(74,140,255,.07); border-left: 2px solid rgba(240,74,63,.65);
+    border-radius: 12px; margin-bottom: 8px;
+  }
+  .board-leaders { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 4px; }
+  .board-leader {
+    display: inline-flex; gap: 6px; align-items: baseline; padding: 5px 10px; border-radius: 10px;
+    background: #17233d; border: 1px solid rgba(255,255,255,.08); font-size: 10.5px; color: #7a8cad;
+  }
+  .board-leader b { color: #eef4ff; font-size: 12px; }
+  .board-news { font-size: 11px; color: #a9b8d6; line-height: 1.5; margin-top: 4px; }
+  .board-news a { color: #9fc1ff; }
+  .board-strong-tag { background: rgba(242,181,68,.18); border-color: rgba(242,181,68,.55); color: #f2b544; }
+
+  /* ---------- 表格（卡片内横滑） ---------- */
+  .table-scroll {
+    overflow-x: auto; -webkit-overflow-scrolling: touch; border-radius: 14px;
+    border: 1px solid rgba(255,255,255,.055); background: rgba(255,255,255,.018);
+  }
+  .table-scroll table { border-collapse: collapse; width: max-content; min-width: 100%; font-size: 11.5px; }
+  .table-scroll thead th {
+    position: sticky; top: 0; background: #131f37; color: #8193b3; font-weight: 600;
+    padding: 9px 10px; text-align: left; white-space: nowrap;
+    border-bottom: 1px solid rgba(255,255,255,.075); font-size: 11px;
+  }
+  .table-scroll tbody td { padding: 9px 10px; border-bottom: 1px solid rgba(255,255,255,.04); white-space: nowrap; }
+  .table-scroll tbody tr:last-child td { border-bottom: 0; }
+  .table-scroll tbody tr:nth-child(even) td { background: rgba(255,255,255,.018); }
+  .table-scroll td.num { text-align: right; font-family: Consolas, monospace; }
+  .table-scroll td.reason { white-space: normal; min-width: 170px; max-width: 240px; line-height: 1.45; color: #cdd8ee; font-size: 11px; }
+  .table-scroll > .scroll-tip {
+    display: block; position: sticky; left: 0; width: 100%;
+    font-size: 10px; color: #5f7192; text-align: right;
+    padding: 5px 10px; background: rgba(10,17,32,.6);
+  }
+
+  /* 强势榜 / 异动个股：APP 卡片列表 */
+  .mini-list { display: flex; flex-direction: column; gap: 7px; }
+  .mini-row {
+    display: flex; align-items: center; gap: 10px; padding: 10px 11px;
+    border-radius: 14px; background: rgba(255,255,255,.03); border: 1px solid rgba(255,255,255,.06);
+    cursor: pointer; transition: background .15s ease;
+  }
+  .mini-row:active { background: rgba(255,255,255,.07); }
+  .mini-idx { flex: 0 0 20px; text-align: center; font-family: Consolas, monospace; font-size: 12px; font-weight: 800; color: #f2b544; }
+  .mini-main { flex: 1 1 auto; min-width: 0; }
+  .mini-l1 { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+  .mini-l1 b { font-size: 14px; font-weight: 700; color: #f4f8ff; }
+  .mini-pct { margin-left: auto; font-family: Consolas, monospace; font-size: 13px; font-weight: 700; }
+  .mini-l2 { font-size: 11px; color: #6d81a6; margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .mini-r { flex: 0 0 auto; display: flex; flex-direction: column; align-items: flex-end; font-family: Consolas, monospace; font-size: 12px; font-weight: 700; }
+  .mini-price { color: #6d81a6; font-size: 10.5px; font-weight: 400; }
+
+  /* ---------- 消息面 ---------- */
+  .news-tabs { display: flex; gap: 6px; margin-bottom: 2px; }
+  .news-tabs .chip {
+    flex: 0 0 auto; padding: 6px 14px; border-radius: 999px; font-size: 12px; font-weight: 600; cursor: pointer;
+    background: rgba(255,255,255,.045); border: 1px solid rgba(255,255,255,.08); color: #8598b8;
+  }
+  .news-tabs .chip.active { background: rgba(240,74,63,.16); border-color: rgba(240,74,63,.5); color: #ffd5d0; }
+  .news-row { display: flex; gap: 8px; align-items: baseline; padding: 10px 2px; font-size: 12px; border-bottom: 1px dashed rgba(255,255,255,.06); }
+  .news-row:last-child { border-bottom: 0; }
+  .news-row .t { flex: 0 0 40px; color: #6d81a6; font-family: Consolas, monospace; font-size: 10.5px; }
+  .news-row .src { flex: 0 0 46px; color: #6d81a6; font-size: 10.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .news-row .ttl { color: #dbe5f7; line-height: 1.55; font-size: 12px; }
+  .news-row a.ttl { color: #9fc1ff; }
+
+  /* ---------- 涨跌停实时池 ---------- */
+  .pool-stats { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin-bottom: 10px; }
+  .kpi-card {
+    padding: 11px 13px; border-radius: 16px;
+    background: linear-gradient(180deg, rgba(255,255,255,.045), rgba(255,255,255,.02));
+    border: 1px solid rgba(255,255,255,.06);
+  }
+  .kpi-card .k-label { font-size: 11px; color: #7a8cad; display: flex; align-items: center; gap: 5px; }
+  .kpi-card .k-label::before { content: ""; width: 5px; height: 5px; border-radius: 50%; background: #5b96ff; }
+  .kpi-card.red .k-label::before { background: #ff6a5e; }
+  .kpi-card.green .k-label::before { background: #35d18b; }
+  .kpi-card.gold .k-label::before { background: #f2b544; }
+  .kpi-card .k-value { font-size: 24px; font-weight: 800; font-family: Consolas, monospace; line-height: 1.2; margin-top: 2px; letter-spacing: -.5px; }
+  .kpi-card .k-sub { font-size: 10.5px; color: #5f7192; margin-top: 2px; }
+  .kpi-card.red .k-value { color: #ff8579; }
+  .kpi-card.green .k-value { color: #4ed69a; }
+  .kpi-card.gold .k-value { color: #f2b544; }
+  .kpi-card.blue .k-value { color: #a9c8ff; }
+
+  .pool-seg { display: flex; gap: 4px; padding: 4px; background: rgba(255,255,255,.035); border: 1px solid rgba(255,255,255,.06); border-radius: 14px; margin-bottom: 10px; }
+  .pool-seg button {
+    flex: 1 1 0; display: inline-flex; align-items: center; justify-content: center; gap: 5px;
+    height: 36px; border-radius: 11px; border: 1px solid transparent; background: transparent;
+    color: #8598b8; font-size: 12.5px; font-weight: 600; cursor: pointer; white-space: nowrap;
+  }
+  .pool-seg button b { font-size: 10.5px; font-weight: 700; padding: 0 6px; border-radius: 999px; background: rgba(255,255,255,.07); color: #9fb0cd; line-height: 16px; }
+  .pool-seg button.active { background: linear-gradient(180deg, rgba(240,74,63,.24), rgba(240,74,63,.15)); border-color: rgba(240,74,63,.46); color: #ffe2de; }
+  .pool-seg button.active b { background: rgba(240,74,63,.36); color: #ffe2de; }
+
+  .pool-body { display: flex; flex-direction: column; gap: 8px; }
+  .stock-row {
+    display: grid; grid-template-columns: 1fr auto; gap: 3px 8px; align-items: center;
+    padding: 11px 13px; border-radius: 16px;
+    background: linear-gradient(180deg, rgba(255,255,255,.038), rgba(255,255,255,.02));
+    border: 1px solid rgba(255,255,255,.06);
+    cursor: pointer; transition: background .15s ease;
+  }
+  .stock-row:active { background: rgba(255,255,255,.07); }
+  .sr-l { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; min-width: 0; }
+  .sr-name { font-size: 14.5px; font-weight: 700; color: #f4f8ff; }
+  .sr-code { font-family: Consolas, monospace; font-size: 11px; color: #6d81a6; }
+  .sr-r { display: flex; flex-direction: column; align-items: flex-end; gap: 2px; text-align: right; }
+  .sr-pct { font-family: Consolas, monospace; font-size: 15px; font-weight: 800; }
+  .sr-sub { font-size: 10.5px; color: #6d81a6; white-space: nowrap; }
+  .sr-reason { grid-column: 1 / -1; font-size: 11.5px; color: #7a8cad; line-height: 1.5; margin-top: 4px; }
+
+  /* ---------- 盘中提醒（底部抽屉） ---------- */
+  .alert-mask { display: none; }
+  body.alert-open .alert-mask { display: block; position: fixed; inset: 0; z-index: 140; background: rgba(3,7,16,.58); -webkit-backdrop-filter: blur(2px); backdrop-filter: blur(2px); }
+  .alerts-ticker {
+    position: fixed; left: 50%; transform: translate(-50%, 110%); bottom: 0; z-index: 170;
+    width: 100%; max-width: 430px; max-height: 62dvh; display: flex; flex-direction: column;
+    background: #101a2f; border: 1px solid rgba(255,255,255,.10); border-bottom: 0;
+    border-radius: 22px 22px 0 0; box-shadow: 0 -20px 50px rgba(0,0,0,.6);
+    padding-bottom: max(10px, env(safe-area-inset-bottom, 0px));
+    transition: transform .3s cubic-bezier(.32,.72,0,1), visibility .3s;
+    visibility: hidden; overflow: hidden;
+  }
+  .alerts-ticker.show { transform: translate(-50%, 0); visibility: visible; }
+  .alerts-ticker::before { content: ""; flex: 0 0 auto; align-self: center; width: 38px; height: 4px; border-radius: 999px; background: rgba(255,255,255,.18); margin: 9px 0 3px; }
+  .at-head { display: flex; align-items: center; gap: 8px; padding: 8px 16px 11px; font-size: 14.5px; font-weight: 700; }
+  .at-head .at-count { color: #7a8cad; font-weight: 500; font-size: 12px; }
+  .at-head button { background: transparent; border: 1px solid rgba(255,255,255,.10); border-radius: 999px; color: #9fb0cd; cursor: pointer; font-size: 11.5px; padding: 3px 10px; }
+  .at-head #closeAlerts { margin-left: auto; }
+
+  .at-list { overflow: auto; padding: 0 13px 12px; }
+  .at-item { border-top: 1px solid rgba(255,255,255,.05); padding: 9px 2px; border-radius: 12px; }
+  .at-item:first-child { border-top: 0; }
+  .at-head-row { display: flex; align-items: center; gap: 8px; margin-bottom: 3px; }
+  .at-item .t { color: #6d81a6; font-family: Consolas, monospace; font-size: 10.5px; }
+  .at-item .kind { font-size: 10.5px; font-weight: 700; padding: 1px 7px; border-radius: 999px; border: 1px solid transparent; line-height: 1.7; }
+  .at-item .txt { color: #dbe5f7; line-height: 1.55; font-size: 12.5px; }
+  .at-item.zt .kind { background: rgba(240,74,63,.18); border-color: rgba(240,74,63,.5); color: #ffb3ad; }
+  .at-item.reseal .kind { background: rgba(155,123,255,.18); border-color: rgba(155,123,255,.5); color: #c9b8ff; }
+  .at-item.zb .kind { background: rgba(242,181,68,.18); border-color: rgba(242,181,68,.5); color: #f2b544; }
+  .at-item.dt .kind { background: rgba(31,181,115,.18); border-color: rgba(31,181,115,.5); color: #35d18b; }
+  .at-item.board .kind { background: rgba(255,159,67,.18); border-color: rgba(255,159,67,.5); color: #ffb45e; }
+  .at-item.news .kind { background: rgba(74,140,255,.18); border-color: rgba(74,140,255,.5); color: #a9c8ff; }
+
+  /* ---------- toasts ---------- */
+  .toasts { position: fixed; top: calc(10px + env(safe-area-inset-top, 0px)); left: 50%; transform: translateX(-50%); z-index: 200; display: flex; flex-direction: column; gap: 8px; align-items: center; pointer-events: none; width: calc(100% - 24px); max-width: 406px; }
+  .toast {
+    padding: 9px 16px; border-radius: 999px; font-size: 12.5px; font-weight: 600;
+    background: rgba(16,24,42,.97); border: 1px solid rgba(255,255,255,.12); color: #e7eefb;
+    box-shadow: 0 10px 28px rgba(0,0,0,.45); animation: toast-in .2s ease;
+    max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  .toast.zt { border-color: rgba(240,74,63,.65); color: #ffb3ad; }
+  .toast.reseal { border-color: rgba(155,123,255,.65); color: #c9b8ff; }
+  .toast.zb { border-color: rgba(242,181,68,.65); color: #f2b544; }
+  .toast.dt { border-color: rgba(31,181,115,.65); color: #35d18b; }
+  .toast.board { border-color: rgba(255,159,67,.65); color: #ffb45e; }
+  .toast.news { border-color: rgba(74,140,255,.65); color: #a9c8ff; }
+  @keyframes toast-in { from { opacity: 0; transform: translateY(-8px); } to { opacity: 1; transform: none; } }
+
+  /* 小屏紧凑（375 mini） */
+  @media (max-width: 375px) {
+    .brand .sub { display: none; }
+    .seg-btn { font-size: 12.5px; }
+    .rightbar button { min-width: 42px; padding: 0 9px; }
+    .idx-card .px { font-size: 27px; }
+    .idx-amt .amt-ratio { margin-left: 0; }
+  }
+
+</style>
+</head>
+<body>
+<div class="app">
+  <!-- 顶部栏 + 分段导航（固定吸顶） -->
+  <header class="topbar" id="topbar">
+    <div class="tb-row">
+      <div class="brand">
+        <div class="logo">脉冲</div>
+        <div class="tb-text">
+          <div class="title">盘口脉冲</div>
+          <div class="sub">板块异动 · 消息面 · 涨跌停提醒</div>
+        </div>
+      </div>
+      <span class="phase" id="phaseBox"><i class="dot"></i><span id="phaseText">加载中</span></span>
+      <span class="clock" id="clock">--:--:--</span>
+    </div>
+    <div class="rightbar">
+      <span class="auto-chip" id="autoChip" title="默认自动刷新（每 5 秒）"><i class="dot"></i>自动刷新</span>
+      <button id="refreshBtn" class="primary" title="立即刷新" aria-label="立即刷新"><svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.34-5.66M20 4v4h-4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+      <button id="soundBtn" class="sm" title="提醒声音开关" aria-label="提醒声音开关">提醒</button>
+      <button id="voiceBtn" class="sm" title="语音播报开关" aria-label="语音播报开关">语音</button>
+      <span class="alert-badge" id="alertBadge" title="未读提醒" hidden>0</span>
+    </div>
+    <nav class="seg" id="segNav" role="tablist">
+      <button class="seg-btn active" data-view="boards" role="tab"><span>板块异动</span></button>
+      <button class="seg-btn" data-view="news" role="tab"><span>异动消息面</span></button>
+      <button class="seg-btn" data-view="pools" role="tab"><span>涨跌停</span></button>
+    </nav>
+  </header>
+
+  <div class="index-strip" id="indexStrip"></div>
+
+  <!-- ================= 板块异动 ================= -->
+  <section class="panel view active" id="panel-boards">
+    <div class="subseg" id="boardSubSeg" role="tablist">
+      <button class="subseg-btn active" data-sub="cards">异动</button>
+      <button class="subseg-btn" data-sub="top">涨幅榜</button>
+      <button class="subseg-btn" data-sub="stocks">个股</button>
+      <button class="subseg-btn" data-sub="news">消息</button>
+    </div>
+    <div class="bf-bar">
+      <span class="bf-cond" id="boardCond" title="默认条件（固定）"><i class="dot"></i>5分 · ≥1% · 前5</span>
+      <span class="bf-stat" id="boardStat"></span>
+      <span class="bf-src" id="boardSrcTag" hidden></span>
+    </div>
+
+    <div data-sub="cards" id="boardStrongest"></div>
+    <div data-sub="cards" id="boardMoving"></div>
+    <div class="card" data-sub="top">
+      <h3 id="boardTopTitle">5分钟涨幅榜 TOP10 · 异动原因速览</h3>
+      <div id="boardTop" class="table-scroll"></div>
+    </div>
+    <div class="card" data-sub="stocks">
+      <h3>异动个股 TOP10 · 5分钟涨速</h3>
+      <div id="boardStocks" class="table-scroll"></div>
+    </div>
+    <div class="card" data-sub="news">
+      <h3>最新消息面 <span class="hint">东财快讯 + 同花顺直播</span></h3>
+      <div id="boardNewsList"></div>
+    </div>
+  </section>
+
+  <!-- ================= 异动消息面 ================= -->
+  <section class="panel view" id="panel-news">
+    <div class="card-head">
+      <h2>异动消息面 <span class="hint" id="newsHint">按异动板块 / 领涨股匹配</span></h2>
+    </div>
+    <div class="card">
+      <div class="news-tabs chips" id="newsTabs">
+        <button class="chip active" data-news="matched">异动匹配</button>
+        <button class="chip" data-news="latest">最新快讯</button>
+      </div>
+      <div id="newsList" style="margin-top:8px"></div>
+    </div>
+  </section>
+
+  <!-- ================= 涨停 / 跌停 / 炸板 实时池 ================= -->
+  <section class="panel view" id="panel-pools">
+    <div id="poolStats" class="pool-stats"></div>
+    <div class="pools" id="poolsWrap">
+      <div class="pool-seg" id="poolSeg">
+        <button class="active" data-pool="zt">涨停池 <b id="cZT">0</b></button>
+        <button data-pool="zb">炸板池 <b id="cZB">0</b></button>
+        <button data-pool="dt">跌停池 <b id="cDT">0</b></button>
+      </div>
+      <div class="pool-body" id="poolBody"></div>
+    </div>
+  </section>
+</div>
+
+<!-- 盘中提醒（底部抽屉） -->
+<div class="alert-mask" id="alertMask"></div>
+<aside class="alerts-ticker" id="alertsPanel">
+  <div class="at-head">
+    <span class="at-title">盘中提醒 <span class="at-count" id="alertCount"></span></span>
+    <button id="clearAlerts" type="button">清空</button>
+    <button id="closeAlerts" type="button" aria-label="收起提醒">▾</button>
+  </div>
+  <div class="at-list" id="alertsList"><div class="empty" style="padding:14px 6px">暂无提醒</div></div>
+</aside>
+
+<div class="toasts" id="toasts"></div>
+
+<script>
+(function () {
+  'use strict';
+
+  var $ = function (id) { return document.getElementById(id); };
+  var state = {
+    data: null,
+    boards: null,
+    auto: true,
+    interval: 5000,
+    sound: true,
+    voice: false,
+    voiceUnlocked: false,
+    voiceHintShown: false,
+    loading: false,
+    alerts: [],
+    lastCodes: null,
+    boardThreshold: 1,
+    boardPeriod: 5,
+    boardShow: 5,   // 固定默认条件：5 分钟 / ≥1% / 前 5 个（界面不提供切换）
+    boardQuiet: false,
+    boardLastFetch: 0,
+    boardSeen: {},
+    newsTab: 'matched',
+    boardSub: 'cards',
+    lastNewsKey: [],
+    view: 'boards',
+    poolTab: 'zt',
+    unread: 0,
+  };
+
+/* ============================ 工具 ============================ */
+  function esc(s) {
+    return String(s == null ? '' : s)
+      .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+  }
+  function toNum(v) {
+    if (v == null || v === '') return 0;
+    var n = Number(v);
+    return isFinite(n) ? n : 0;
+  }
+  function fmtMoney(v) {
+    v = toNum(v);
+    if (v === 0) return '-';
+    var a = Math.abs(v);
+    if (a >= 1e8) return (v / 1e8).toFixed(2) + '亿';
+    if (a >= 1e4) return (v / 1e4).toFixed(0) + '万';
+    return String(Math.round(v));
+  }
+  function fmtPrice(v) {
+    if (v == null || v === '') return '-';
+    return Number(v).toFixed(2);
+  }
+  function fmtPct(v) {
+    if (v == null || v === '') return '-';
+    var n = Number(v);
+    return (n > 0 ? '+' : '') + n.toFixed(2) + '%';
+  }
+  function clsPct(v) {
+    var n = Number(v);
+    if (!isFinite(n)) return 'flat';
+    if (n > 0) return 'up';
+    if (n < 0) return 'down';
+    return 'flat';
+  }
+
+  function ensureAudio() {
+    try {
+      var AC = window.AudioContext || window.webkitAudioContext;
+      if (!AC) return null;
+      if (!beep.ctx) beep.ctx = new AC();
+      if (beep.ctx.state === 'suspended' && beep.ctx.resume) {
+        try { beep.ctx.resume(); } catch (e) { /* 忽略 */ }
+      }
+      return beep.ctx;
+    } catch (e) { return null; }
+  }
+  function tone(ctx, freq, start, dur, vol) {
+    var o = ctx.createOscillator();
+    var g = ctx.createGain();
+    var t0 = ctx.currentTime + start;
+    o.type = 'sine';
+    o.frequency.setValueAtTime(freq, t0);
+    g.gain.setValueAtTime(0.0001, t0);
+    g.gain.exponentialRampToValueAtTime(vol, t0 + 0.02);
+    g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+    o.connect(g); g.connect(ctx.destination);
+    o.start(t0); o.stop(t0 + dur + 0.02);
+  }
+  function beep(kind) {
+    if (!state.sound) return;
+    var ctx = ensureAudio();
+    if (!ctx) return;
+    try {
+      if (kind === 'zb' || kind === 'dt' || kind === 'board') { tone(ctx, 520, 0, 0.22, 0.12); tone(ctx, 300, 0.16, 0.24, 0.12); }
+      else { tone(ctx, 660, 0, 0.16, 0.12); tone(ctx, 990, 0.14, 0.2, 0.12); }
+    } catch (e) { /* 忽略 */ }
+  }
+  // 板块异动专用提示音：三连音 × 2，比普通提醒更醒目
+  function playBoardSound() {
+    if (!state.sound) return;
+    var ctx = ensureAudio();
+    if (!ctx) return;
+    try {
+      var seq = [880, 1174, 1568, 880, 1174, 1568];
+      for (var i = 0; i < seq.length; i++) tone(ctx, seq[i], i * 0.16, 0.14, 0.16);
+    } catch (e) { /* 忽略 */ }
+  }
+
+  /* ---------------- 语音播报 ---------------- */
+  var zhVoice = null;
+  function refreshVoice() {
+    try {
+      if (!('speechSynthesis' in window)) return;
+      var vs = window.speechSynthesis.getVoices() || [];
+      var zh = vs.filter(function (v) { return /^zh/i.test(v.lang || ''); });
+      zh.sort(function (a, b) {
+        var pa = /^zh[-_]CN/i.test(a.lang) ? 0 : 1;
+        var pb = /^zh[-_]CN/i.test(b.lang) ? 0 : 1;
+        return pa - pb;
+      });
+      zhVoice = zh[0] || null;
+    } catch (e) { /* 忽略 */ }
+  }
+  function speakRaw(text) {
+    try {
+      if (!('speechSynthesis' in window) || typeof window.SpeechSynthesisUtterance === 'undefined') return;
+      var u = new window.SpeechSynthesisUtterance(text);
+      u.lang = 'zh-CN'; u.rate = 1.16; u.pitch = 1.02; u.volume = 1;
+      if (zhVoice) u.voice = zhVoice;
+      window.speechSynthesis.speak(u);
+    } catch (e) { /* 忽略 */ }
+  }
+  function spokenAlert(a) {
+    var name = a.name || '';
+    var lbc = a.lbc || 0;
+    var board = lbc >= 2 ? (lbc + '连板') : '首板';
+    if (a.type === 'zt') return '新封涨停，' + name + '，' + board;
+    if (a.type === 'reseal') return '回封涨停，' + name + '，' + board;
+    if (a.type === 'zb') return '炸板，' + name;
+    if (a.type === 'dt') return '跌停，' + name;
+    if (a.type === 'board') return '板块异动，' + name + '，板块涨幅百分之' + Number(a.chg || 0).toFixed(2);
+    if (a.type === 'news') return a.text || '';
+    return a.text || '';
+  }
+  function speakAlerts(alerts) {
+    if (!state.voice || !alerts || !alerts.length) return;
+    if (!('speechSynthesis' in window) || typeof window.SpeechSynthesisUtterance === 'undefined') return;
+    if (!state.voiceUnlocked) {
+      if (!state.voiceHintShown) {
+        state.voiceHintShown = true;
+        toast('点击页面任意位置后可开启语音播报', 'zb');
+      }
+      return;
+    }
+    try { window.speechSynthesis.cancel(); } catch (e) { /* 忽略 */ }
+    alerts.slice(0, 3).forEach(function (a) { speakRaw(spokenAlert(a)); });
+    if (alerts.length > 3) speakRaw('另有 ' + (alerts.length - 3) + ' 条提醒，请查看面板');
+  }
+  function updateVoiceBtn() {
+    var btn = $('voiceBtn');
+    if (!btn) return;
+    btn.textContent = state.voice ? '语音开' : '语音';
+    btn.style.opacity = state.voice ? '1' : '.6';
+  }
+  function toast(text, kind) {
+    if (!text) return;
+    var el = document.createElement('div');
+    el.className = 'toast ' + (kind || '');
+    el.textContent = text;
+    $('toasts').appendChild(el);
+    setTimeout(function () {
+      el.style.opacity = '0';
+      el.style.transition = 'opacity .3s';
+      setTimeout(function () { el.remove(); }, 320);
+    }, 4200);
+  }
+  function fmtLocalClock() {
+    try { return new Date().toLocaleTimeString('zh-CN', { timeZone: 'Asia/Shanghai', hour12: false }); }
+    catch (e) { return new Date().toLocaleTimeString('zh-CN', { hour12: false }); }
+  }
+  function fmtFetchedAt(s) {
+    var m = String(s || '').match(/(\d{2}:\d{2}:\d{2})/);
+    return m ? m[1] : '--:--:--';
+  }
+
+  /* ============================ 盘中提醒（toast 列表） ============================ */
+  var KIND_LABEL = { zt: '涨停', reseal: '回封', zb: '炸板', dt: '跌停', board: '异动', news: '快讯' };
+  function pushAlert(a) {
+    state.alerts.unshift(a);
+    if (state.alerts.length > 120) state.alerts.length = 120;
+    state.unread += 1;
+  }
+  function updateAlertBadge() {
+    var b = $('alertBadge');
+    if (!b) return;
+    var open = $('alertsPanel') && $('alertsPanel').classList.contains('show');
+    if (state.unread > 0 && !open) { b.hidden = false; b.textContent = state.unread > 99 ? '99+' : String(state.unread); }
+    else b.hidden = true;
+  }
+  function renderAlerts() {
+    var panel = $('alertsPanel');
+    var list = $('alertsList');
+    $('alertCount').textContent = state.alerts.length ? '· ' + state.alerts.length + '条' : '';
+    if (!state.alerts.length) {
+      list.innerHTML = '<div class="empty" style="padding:14px 6px">暂无提醒</div>';
+      panel.classList.remove('show');
+      return;
+    }
+    list.innerHTML = state.alerts.slice(0, 40).map(function (a) {
+      return '<div class="at-item ' + esc(a.type) + '"><span class="t">' + esc(a.time) + '</span>' +
+        '<span class="kind">' + esc(KIND_LABEL[a.type] || a.type) + '</span>' +
+        '<span class="txt">' + esc(a.text) + '</span></div>';
+    }).join('');
+    panel.classList.add('show');
+    updateAlertBadge();
+  }
+  $('clearAlerts').addEventListener('click', function () {
+    state.alerts = [];
+    state.unread = 0;
+    renderAlerts();
+    updateAlertBadge();
+    toast('提醒已清空');
+  });
+  $('closeAlerts').addEventListener('click', function () {
+    state.unread = 0;
+    $('alertsPanel').classList.remove('show');
+    document.body.classList.remove('alert-open');
+    updateAlertBadge();
+  });
+  $('alertBadge').addEventListener('click', function () {
+    state.unread = 0;
+    $('alertsPanel').classList.add('show');
+    document.body.classList.add('alert-open');
+    updateAlertBadge();
+  });
+  $('alertMask').addEventListener('click', function () {
+    state.unread = 0;
+    updateAlertBadge();
+    $('alertsPanel').classList.remove('show');
+    document.body.classList.remove('alert-open');
+  });
+
+  /* ============================ 涨跌停池：加载 + 差分提醒 ============================ */
+  function fetchSnapshot(force) {
+    var url = '/api/snapshot' + (force ? '?force=1' : '');
+    return fetch(url, { cache: 'no-store' }).then(function (r) { return r.json(); });
+  }
+  function codesOf(pool) {
+    var s = {};
+    (pool || []).forEach(function (r) { s[r.code] = r; });
+    return s;
+  }
+  function load(force) {
+    if (state.loading) return;
+    state.loading = true;
+    fetchSnapshot(force).then(function (data) {
+      if (!data || data.ok === false) throw new Error((data && data.error) || '接口返回异常');
+      applySnapshot(data);
+    }).catch(function (e) {
+      toast('加载失败：' + (e && e.message ? e.message : e), 'zb');
+    }).then(function () { state.loading = false; });
+  }
+  function applySnapshot(data) {
+    var prev = state.data;
+    if (prev && prev.date === data.date && prev.phase !== 'history' && data.phase !== 'history') {
+      diffAlerts(prev, data);
+    }
+    state.data = data;
+    if (data.isToday) diffNewsAlerts(data);
+    if (data.isToday) loadBoards();
+    renderBoardNews();
+    renderPhase();
+    renderIndices();
+    renderPoolStats();
+    renderPools();
+  }
+  function diffAlerts(prev, cur) {
+    var pz = codesOf(prev.zt), pzb = codesOf(prev.zb), pdt = codesOf(prev.dt);
+    var t = (cur.fetchedAt || '').slice(11);
+    var newOnes = [];
+    (cur.zt || []).forEach(function (r) {
+      if (pz[r.code]) return;
+      if (pzb[r.code]) newOnes.push({ type: 'reseal', text: '回封涨停 ' + r.name + '（' + (r.lbc || 1) + '板）', code: r.code, name: r.name, lbc: r.lbc || 1 });
+      else newOnes.push({ type: 'zt', text: '新封涨停 ' + r.name + '（' + (r.lbc || 1) + '板' + (r.reason ? ' · ' + r.reason : '') + '）', code: r.code, name: r.name, lbc: r.lbc || 1 });
+    });
+    (cur.zb || []).forEach(function (r) {
+      if (!pzb[r.code]) newOnes.push({ type: 'zb', text: '炸板 ' + r.name + '（现涨 ' + fmtPct(r.zdp) + '）', code: r.code, name: r.name });
+    });
+    (cur.dt || []).forEach(function (r) {
+      if (!pdt[r.code]) newOnes.push({ type: 'dt', text: '新跌停 ' + r.name + '（' + (r.hybk || '') + '）', code: r.code, name: r.name });
+    });
+    if (!newOnes.length) return;
+
+    newOnes.slice(0, 12).forEach(function (a) {
+      pushAlert({ time: t, type: a.type, text: a.text, code: a.code, name: a.name, lbc: a.lbc || 0 });
+    });
+    renderAlerts();
+    var shown = {}, toasts = [];
+    newOnes.forEach(function (a) {
+      if (shown[a.type] || toasts.length >= 3) return;
+      shown[a.type] = true;
+      toasts.push(a);
+      toast(a.text, a.type);
+    });
+    if (toasts.length) beep(toasts[0].type);
+    speakAlerts(newOnes);
+  }
+
+  // 盘中消息面：取 /api/boards 的最新快讯，新出现即提醒（只保留最近 60 分钟内的快讯）
+  function diffNewsAlerts(bd) {
+    var list = (bd.latestNews || []).slice(0, 12);
+    var keys = list.map(function (n) { return (n.time || '') + '|' + (n.title || ''); });
+    var prev = state.lastNewsKey;
+    state.lastNewsKey = keys;
+    if (!prev) return; // 首次加载只记录基线，不弹提醒
+    var nowMin = new Date().getHours() * 60 + new Date().getMinutes();
+    var fresh = [];
+    list.forEach(function (n) {
+      var k = (n.time || '') + '|' + (n.title || '');
+      if (prev.indexOf(k) >= 0 || !n.title) return;
+      // 只提醒当日较新的快讯（避免首次打开时把旧快讯全弹一遍）
+      var hm = String(n.time || '').split(':');
+      var m = (Number(hm[0]) || 0) * 60 + (Number(hm[1]) || 0);
+      if (nowMin - m > 60 && nowMin - m < 24 * 60 - 60) return;
+      fresh.push(n);
+    });
+    if (!fresh.length) return;
+    var t = (state.data && state.data.fetchedAt ? state.data.fetchedAt.slice(11, 16) : '');
+    fresh.slice(0, 4).forEach(function (n) {
+      pushAlert({ time: n.time || t, type: 'news', text: '快讯 [' + (n.src || '') + '] ' + n.title });
+    });
+    renderAlerts();
+    fresh.slice(0, 2).forEach(function (n) { toast('快讯：' + n.title, 'news'); });
+    beep('news');
+    if (state.voice) speakAlerts(fresh.slice(0, 2).map(function (n) { return { type: 'news', text: '快讯，' + n.title }; }));
+  }
+
+  function renderPhase() {
+    var d = state.data;
+    if (!d) return;
+    var box = $('phaseBox');
+    box.className = 'phase ' + (d.phase || '');
+    $('phaseText').textContent = (d.phaseText || '加载中');
+    var cell = document.querySelector('#phaseBox + .clock');
+    if ($('clock')) $('clock').textContent = fmtLocalClock();
+    if (cell) cell.title = '数据时间 ' + (d.fetchedAt || '');
+    var chip = $('autoChip');
+    if (chip) {
+      var last = $('lastUpd');
+      if (!last) { last = document.createElement('span'); last.id = 'lastUpd'; last.className = 'last-upd'; chip.parentNode.insertBefore(last, chip.nextSibling); }
+      last.textContent = (d.fetchedAt || '').slice(11, 16) ? '最近 ' + (d.fetchedAt || '').slice(11, 16) : '';
+      last.title = '最近一次数据时间 ' + (d.fetchedAt || '');
+    }
+  }
+  function renderIndices() {
+    var d = state.data;
+    var html = '';
+    (d.indices || []).forEach(function (ix) {
+      // 只展示上证指数（数据源也只返回上证）
+      if (ix.code && String(ix.code).replace(/\D/g, '').slice(-6) !== '000001' && (ix.name || '').indexOf('上证') < 0) return;
+      // 成交额与昨日成交额对比：放量/缩量（优先同点口径，没有时用全天口径）
+      var amtHtml = '';
+      if (ix.amount != null && isFinite(Number(ix.amount))) {
+        var amtYi = Number(ix.amount) / 1e8;
+        var prevYi = (ix.prevAmount != null && isFinite(Number(ix.prevAmount))) ? Number(ix.prevAmount) / 1e8 : null;
+        var ratio = (ix.amountRatio != null && isFinite(Number(ix.amountRatio))) ? Number(ix.amountRatio) : null;
+        var word = ix.amountWord || '';
+        var spYi = (ix.samePointAmount != null && isFinite(Number(ix.samePointAmount))) ? Number(ix.samePointAmount) / 1e8 : null;
+        var spRatio = (ix.samePointRatio != null && isFinite(Number(ix.samePointRatio))) ? Number(ix.samePointRatio) : null;
+        var spWord = ix.samePointWord || '';
+        var useSp = spRatio != null && spWord;
+        var volCls = (useSp ? (spRatio >= 1 ? 'vol-up' : 'vol-down') : (ratio != null ? (ratio >= 1 ? 'vol-up' : 'vol-down') : ''));
+        // 「较昨同点」= 今日 - 昨日同点：正数=放量（红），负数=缩量（绿）
+        var diffYi = useSp ? (amtYi - spYi) : (prevYi != null ? (amtYi - prevYi) : null);
+        var pctTxt = useSp ? ((spRatio - 1) * 100).toFixed(1) : (ratio != null ? ((ratio - 1) * 100).toFixed(1) : '');
+        var diffTxt = diffYi == null ? '' : (diffYi >= 0 ? '+' : '') + diffYi.toFixed(0) + '亿';
+        var diffCls = diffYi == null ? '' : (diffYi >= 0 ? 'vol-up' : 'vol-down');
+        amtHtml = '<div class="idx-amt">' +
+          '<span class="amt-now">沪深成交额 <b>' + amtYi.toFixed(0) + '亿</b></span>' +
+          '<span class="amt-prev">较昨同点 <b class="' + diffCls + '">' + esc(diffTxt) + '</b></span>' +
+          '<span class="amt-ratio ' + volCls + '">' + esc(useSp ? spWord : word) + (pctTxt ? ' ' + pctTxt + '%' : '') + '</span>' +
+          '</div>';
+      }
+      html += '<div class="idx-card"><div class="idx-top"><span class="nm">' + esc(ix.name) + '</span>' +
+        '<span class="px ' + clsPct(ix.chg) + '">' + (ix.price == null ? '-' : Number(ix.price).toFixed(2)) + '</span>' +
+        '<span class="pct ' + clsPct(ix.chg) + '">' + fmtPct(ix.chg) + '</span></div>' + amtHtml + '</div>';
+    });
+    var b = d.breadth;
+    if (d.isToday && b && (b.up + b.down + b.flat) > 0) {
+      var total = b.up + b.down + b.flat;
+      var upW = total ? (b.up / total * 100) : 0, downW = total ? (b.down / total * 100) : 0;
+      html += '<div class="breadth"><div class="nums"><span class="up">上涨 ' + b.up + '</span><span class="flat">平盘 ' + b.flat + '</span><span class="down">下跌 ' + b.down + '</span></div>' +
+        '<div class="bar" style="display:flex;height:6px;border-radius:4px;overflow:hidden;background:#1a2742"><i style="width:' + upW + '%;background:#f04a3f;display:block"></i><i style="width:' + (100 - upW - downW) + '%;background:#3c4a66;display:block"></i><i style="width:' + downW + '%;background:#1fb573;display:block"></i></div></div>';
+    }
+    if (!html) html = '<div class="idx-card" style="opacity:.6"><span class="nm">暂无指数数据</span></div>';
+    $('indexStrip').innerHTML = html;
+  }
+
+  function renderPoolStats() {
+    var d = state.data, s = (d && d.stats) || {};
+    $('cZT').textContent = s.zt == null ? '-' : s.zt;
+    $('cZB').textContent = s.zb == null ? '-' : s.zb;
+    $('cDT').textContent = s.dt == null ? '-' : s.dt;
+    var cards = [
+      { cls: 'red', label: '涨停家数', value: s.zt == null ? '-' : s.zt, sub: '最高 ' + (s.maxBoard || 0) + ' 连板' },
+      { cls: 'gold', label: '炸板家数', value: s.zb == null ? '-' : s.zb, sub: '炸板率 ' + (s.zbRate == null ? '-' : s.zbRate + '%') },
+      { cls: 'green', label: '跌停家数', value: s.dt == null ? '-' : s.dt, sub: '盘中实时' },
+      { cls: 'blue', label: '封板率', value: s.sealRate == null ? '-' : s.sealRate + '%', sub: '涨/(涨+炸)' },
+    ];
+    $('poolStats').innerHTML = cards.map(function (c) {
+      return '<div class="kpi-card ' + c.cls + '"><div class="k-label">' + esc(c.label) + '</div>' +
+        '<div class="k-value">' + esc(c.value) + '</div><div class="k-sub">' + esc(c.sub) + '</div></div>';
+    }).join('');
+  }
+
+  function renderPools() {
+    var d = state.data || {};
+    var tab = state.poolTab || 'zt';
+    Array.prototype.forEach.call(document.querySelectorAll('#poolSeg button'), function (b) {
+      b.classList.toggle('active', b.getAttribute('data-pool') === tab);
+    });
+    var html = '';
+    if (tab === 'zt') {
+      var zt = (d.zt || []).slice().sort(function (a, b) { return (b.lbc || 0) - (a.lbc || 0) || toNum(b.fund || b.thsOrderAmount || 0) - toNum(a.fund || a.thsOrderAmount || 0); });
+      html = zt.length ? zt.map(function (r) {
+        return '<div class="stock-row" data-code="' + esc(r.code) + '">' +
+          '<div class="sr-l"><span class="sr-name">' + esc(r.name) + '</span>' +
+          '<span class="sr-code">' + esc(r.code) + '</span>' +
+          (r.lbc ? '<span class="tag board-tag">' + r.lbc + '板</span>' : '') +
+          (r.boardType ? '<span class="tag tag-huan">' + esc(r.boardType) + '</span>' : '') +
+          '</div>' +
+          '<div class="sr-r"><span class="sr-pct up">' + fmtPct(r.zdp) + '</span>' +
+          '<span class="sr-sub">封单 ' + fmtMoney(r.fund || r.thsOrderAmount || 0) + ' · 首封 ' + esc(r.fbt || '-') + '</span></div>' +
+          (r.reason ? '<div class="sr-reason">' + esc(r.reason) + '</div>' : '') +
+          '</div>';
+      }).join('') : '<div class="empty">暂无涨停数据</div>';
+    } else if (tab === 'zb') {
+      var zb = (d.zb || []).slice().sort(function (a, b) { return toNum(b.zdp) - toNum(a.zdp); });
+      html = zb.length ? zb.map(function (r) {
+        return '<div class="stock-row" data-code="' + esc(r.code) + '">' +
+          '<div class="sr-l"><span class="sr-name">' + esc(r.name) + '</span>' +
+          '<span class="sr-code">' + esc(r.code) + '</span>' +
+          ((r.zbc || 0) ? '<span class="tag tag-yizi">' + r.zbc + '次</span>' : '') +
+          '</div>' +
+          '<div class="sr-r"><span class="sr-pct ' + clsPct(r.zdp) + '">' + fmtPct(r.zdp) + '</span>' +
+          '<span class="sr-sub">涨停价 ' + fmtPrice(r.ztp) + ' · 首封 ' + esc(r.fbt || '-') + '</span></div>' +
+          '<div class="sr-reason">' + esc(r.hybk || '') + '</div>' +
+          '</div>';
+      }).join('') : '<div class="empty">暂无炸板数据</div>';
+    } else {
+      var dt = (d.dt || []).slice().sort(function (a, b) { return toNum(a.zdp) - toNum(b.zdp); });
+      html = dt.length ? dt.map(function (r) {
+        return '<div class="stock-row" data-code="' + esc(r.code) + '">' +
+          '<div class="sr-l"><span class="sr-name">' + esc(r.name) + '</span>' +
+          '<span class="sr-code">' + esc(r.code) + '</span>' +
+          ((r.days || 0) ? '<span class="tag tag-tzi">' + r.days + '连跌</span>' : '') +
+          '</div>' +
+          '<div class="sr-r"><span class="sr-pct down">' + fmtPct(r.zdp) + '</span>' +
+          '<span class="sr-sub">封单 ' + fmtMoney(r.fund || 0) + '</span></div>' +
+          '<div class="sr-reason">' + esc(r.hybk || '') + '</div>' +
+          '</div>';
+      }).join('') : '<div class="empty">暂无跌停数据</div>';
+    }
+    $('poolBody').innerHTML = html;
+  }
+
+  /* ============================ 板块异动 ============================ */
+  var boardReqSeq = 0;
+  function loadBoards(force) {
+    var nowMs = Date.now();
+    if (!force && state.boardLastFetch && nowMs - state.boardLastFetch < 7000) return;
+    state.boardLastFetch = nowMs;
+    var th = state.boardThreshold || 1, period = state.boardPeriod || 5, showN = state.boardShow || 5;
+    var seq = ++boardReqSeq;
+    fetch('/api/boards?threshold=' + th + '&period=' + period + '&limit=' + showN, { cache: 'no-store' })
+      .then(function (r) { return r.json(); })
+      .then(function (bd) {
+        if (seq !== boardReqSeq) return;
+        if (!bd || bd.ok === false) return;
+        if (Math.abs((bd.threshold || 0) - th) > 1e-9) return;
+        if (Number(bd.period || 5) !== Number(period)) return;
+        if (Number(bd.limit || 5) !== Number(showN)) return;
+        state.boards = bd;
+        handleBoardAlerts(bd);
+        renderBoards();
+      })
+      .catch(function () { /* 忽略，下次刷新再试 */ });
+  }
+
+  function handleBoardAlerts(bd) {
+    var seen = state.boardSeen || (state.boardSeen = {});
+    var now = Date.now();
+    var moving = bd.moving || [];
+    var current = {};
+    moving.forEach(function (b) { current[b.code] = true; });
+    Object.keys(seen).forEach(function (k) { if (!current[k]) delete seen[k]; });
+    if (state.boardQuiet) {
+      state.boardQuiet = false;
+      moving.forEach(function (b) { seen[b.code] = now; });
+      return;
+    }
+    var fired = [];
+    moving.forEach(function (b) {
+      var last = seen[b.code] || 0;
+      if (now - last < 60000) return;
+      seen[b.code] = now;
+      fired.push(b);
+    });
+    if (!fired.length) return;
+    var t = String(bd.time || '').slice(0, 5);
+    fired.slice(0, 6).forEach(function (b) {
+      var period = b.period || 5;
+      var text = '板块异动 ' + b.name + ' ' + period + '分钟 ' + fmtPct(b.gain) + (b.leaderName ? '（领涨 ' + b.leaderName + '）' : '');
+      pushAlert({ time: t, type: 'board', text: text, code: b.code, name: b.name, gain: b.gain, period: period });
+    });
+    renderAlerts();
+    var first = fired[0];
+    toast('板块异动 ' + first.name + ' ' + (first.period || 5) + '分钟 ' + fmtPct(first.gain), 'board');
+    playBoardSound();
+    speakAlerts(fired.map(function (b) { return { type: 'board', name: b.name, gain: b.gain, period: b.period || 5 }; }));
+  }
+
+  function boardCardHtml(b, isTop) {
+    var leaders = (b.leaders || []).map(function (l) {
+      return '<span class="board-leader"><b>' + esc(l.name) + '</b>' +
+        '<span class="' + clsPct(l.chg) + '">' + fmtPct(l.chg) + '</span>' +
+        '<span>5分 ' + fmtPct(l.gain5) + '</span></span>';
+    }).join('');
+    var news = (b.news || []).map(function (n) {
+      var t = esc(n.title);
+      return '<div class="board-news">' + (n.time ? '[' + esc(n.time) + '] ' : '') +
+        (n.url ? '<a target="_blank" rel="noopener" href="' + esc(n.url) + '">' + t + '</a>' : t) +
+        '<span style="color:#6f82a5"> · ' + esc(n.src || '') + '</span></div>';
+    }).join('');
+    return '<div class="board-card">' +
+      '<div class="board-head">' +
+        '<span class="group-name">' + esc(b.name) + '</span>' +
+        '<span class="tag ' + (b.type === 'concept' ? 'tag-concept' : 'tag-industry') + '">' + (b.type === 'concept' ? '概念' : '行业') + '</span>' +
+        (isTop ? '<span class="tag board-strong-tag">最强</span>' : '') +
+        '<span class="board-gain">' + (b.period || 5) + '分 ' + fmtPct(b.gain) + '</span>' +
+        '<span class="board-chg ' + clsPct(b.chg) + '">今日 ' + fmtPct(b.chg) + '</span>' +
+      '</div>' +
+      '<div class="board-meta">上涨 ' + (b.up || 0) + ' / 下跌 ' + (b.down || 0) +
+        ' · 领涨 ' + esc(b.leaderName || '-') + ' ' + fmtPct(b.leaderChg) +
+        ' · 换手 ' + (toNum(b.turnover)).toFixed(1) + '%' +
+        ((b.partial || Math.abs((b.actualMinutes || 0) - (b.period || 5)) > 0.6)
+          ? ' · <span style="color:#f3d28a">样本仅 ' + Number(b.actualMinutes || 0).toFixed(1) + ' 分钟</span>' : '') +
+      '</div>' +
+      (b.analysis ? '<div class="board-desc">' + esc(b.analysis) + '</div>' : '') +
+      (leaders ? '<div class="board-leaders">' + leaders + '</div>' : '') +
+      news + '</div>';
+  }
+
+  function newsRowHtml(n) {
+    var titleHtml = n.url
+      ? '<a class="ttl" target="_blank" rel="noopener" href="' + esc(n.url) + '">' + esc(n.title || '') + '</a>'
+      : '<span class="ttl">' + esc(n.title || '') + '</span>';
+    return '<div class="news-row"><span class="t">' + esc(n.time || '') + '</span>' +
+      '<span class="src">' + esc(n.src || '') + '</span>' + titleHtml + '</div>';
+  }
+
+  function renderStrongestSummary(bd) {
+    var box = $('boardStrongest');
+    if (!box) return;
+    var moving = bd.moving || [];
+    var period = bd.period || 5;
+    var sb = moving[0] || null;
+    var ssList = [];
+    if (sb) {
+      var addedCode = {};
+      var src = (sb.leaders && sb.leaders.length ? sb.leaders : []).concat(sb.ztMembers || []);
+      src.forEach(function (x) {
+        if (!x || !x.code || addedCode[x.code] || ssList.length >= 3) return;
+        addedCode[x.code] = true;
+        ssList.push(x);
+      });
+    }
+    var html = '';
+    if (sb) {
+      html += '<div class="strongest-card"><div class="strongest-label">最强异动板块 · ' + period + '分钟</div>' +
+        '<div class="strongest-line"><span class="strongest-name">' + esc(sb.name) + '</span>' +
+        '<span class="strongest-gain">' + fmtPct(sb.gain) + '</span>' +
+        '<span class="board-chg ' + clsPct(sb.chg) + '">今日 ' + fmtPct(sb.chg) + '</span></div>' +
+        '<div class="board-meta" style="margin:4px 0 0">' +
+        ((sb.ztMembers && sb.ztMembers.length) ? '涨停 ' + sb.ztMembers.length + ' 家 · ' : '') +
+        '领涨 ' + esc(sb.leaderName || '-') + ' ' + fmtPct(sb.leaderChg) +
+        ' · 上涨 ' + (sb.up || 0) + ' / 下跌 ' + (sb.down || 0) + '</div></div>';
+    } else {
+      html += '<div class="strongest-card"><div class="strongest-label">最强异动板块 · ' + period + '分钟</div>' +
+        '<div class="board-meta" style="margin:0">当前没有达到阈值的板块</div></div>';
+    }
+    if (ssList.length) {
+      html += '<div class="strongest-card"><div class="strongest-label">最强异动个股 · 最强板块内 5 分钟 TOP' + ssList.length + '</div>' +
+        ssList.map(function (ss, i) {
+          var zt = (sb.ztMembers || []).filter(function (x) { return x.code === ss.code; })[0] || null;
+          var tag = zt ? ((zt.lbc || 0) >= 2 ? zt.lbc + '板' : '涨停') : '';
+          return '<div class="strongest-line" style="margin-top:' + (i ? 5 : 0) + 'px">' +
+            '<span style="color:var(--gold);font-family:Consolas,monospace;font-size:12px;width:14px">' + (i + 1) + '</span>' +
+            '<a class="strongest-name clickable" data-code="' + esc(ss.code) + '" style="font-size:15px" href="https://basic.10jqka.com.cn/' + esc(ss.code) + '/" target="_blank" rel="noopener">' + esc(ss.name) + '</a>' +
+            '<span style="font-family:Consolas,monospace;font-size:11px;color:var(--muted)">' + esc(ss.code) + '</span>' +
+            '<span class="strongest-gain" style="font-size:15px">' + fmtPct(ss.gain5) + '</span>' +
+            '<span class="board-chg ' + clsPct(ss.chg) + '">今日 ' + fmtPct(ss.chg) + '</span>' +
+            (tag ? '<span class="tag board-tag">' + esc(tag) + '</span>' : '') + '</div>';
+        }).join('') +
+        '<div class="board-meta" style="margin:5px 0 0">所属最强板块：' + esc(sb.name) + '</div></div>';
+    } else {
+      html += '<div class="strongest-card"><div class="strongest-label">最强异动个股 · 最强板块内 5 分钟</div>' +
+        '<div class="board-meta" style="margin:0">当前没有达到阈值的板块</div></div>';
+    }
+    box.innerHTML = '<div class="strongest-grid">' + html + '</div>';
+  }
+
+  function renderStockMovers(bd) {
+    var box = $('boardStocks');
+    if (!box) return;
+    var list = bd.stockMovers || [];
+    if (!list.length) {
+      box.innerHTML = '<div class="empty">' + (bd.source === 'ths' ? '东财个股接口限流中，个股榜暂不可用（板块数据来自同花顺）' : '暂无个股异动数据') + '</div>';
+      return;
+    }
+    box.innerHTML = '<div class="mini-list">' + list.map(function (s, i) {
+      var ztTag = s.isZt ? '<span class="tag board-tag">' + ((s.lbc || 0) >= 2 ? s.lbc + '板' : '涨停') + '</span>' : '';
+      return '<div class="mini-row" data-href="https://basic.10jqka.com.cn/' + esc(s.code) + '/">' +
+        '<span class="mini-idx">' + (i + 1) + '</span>' +
+        '<div class="mini-main"><div class="mini-l1"><b>' + esc(s.name) + '</b>' + ztTag +
+        '<span class="mini-pct up">5分 ' + fmtPct(s.gain5) + '</span></div>' +
+        '<div class="mini-l2">' + esc(s.code) + (s.industry ? ' · ' + esc(s.industry) : '') +
+        (s.isZt && s.reason ? ' · ' + esc(s.reason) : '') + '</div></div>' +
+        '<div class="mini-r"><span class="' + clsPct(s.chg) + '">' + fmtPct(s.chg) + '</span><span class="mini-price">' + fmtPrice(s.price) + '</span></div>' +
+        '</div>';
+    }).join('') + '</div>';
+  }
+
+  function renderBoards() {
+    var el = $('boardMoving');
+    var topEl = $('boardTop');
+    var label = $('boardCountLabel');
+    var statEl = $('boardStat');
+    if (!el) return;
+    var bd = state.boards;
+    if (!bd) {
+      el.innerHTML = '<div class="card"><div class="empty">加载中…</div></div>';
+      if (statEl) statEl.textContent = '加载中…';
+      $('boardStrongest').innerHTML = '';
+      $('boardStocks').innerHTML = '';
+      return;
+    }
+    if (bd.unavailable) {
+      if (label) label.textContent = '板块行情数据暂时不可用，稍后自动恢复';
+      if (statEl) statEl.textContent = '数据暂不可用';
+      el.innerHTML = '<div class="card"><div class="empty">东财板块接口暂时限流，数据稍后自动恢复（无需刷新页面）</div></div>';
+      topEl.innerHTML = '';
+      $('boardStrongest').innerHTML = '';
+      $('boardStocks').innerHTML = '';
+      return;
+    }
+    var moving = bd.moving || [];
+    var top = bd.top || [];
+    var period = bd.period || 5;
+    var showN = bd.limit || 5;
+    var showing = moving.slice(0, showN);
+    if (label) label.textContent = period + '分钟涨幅 ≥ ' + bd.threshold + '% · 触发 ' + moving.length + ' 个 · 显示前 ' + showN + ' 个 · 更新 ' + (bd.time || '');
+    if (statEl) statEl.textContent = '命中 ' + moving.length + ' 个 · ' + (bd.time || '');
+    var topTitle = $('boardTopTitle');
+    if (topTitle) topTitle.textContent = period + '分钟涨幅榜 TOP10 · 异动原因速览';
+    var srcName = { eastmoney: '东方财富', tencent: '腾讯行情', ths: '同花顺（东财/腾讯不可用时的备用）' }[bd.source] || bd.source || '-';
+    var metaText = '数据源：' + srcName + (bd.source === 'tencent' ? ' · 腾讯无5分钟涨速，当前窗口用其涨速 speed（约30分钟口径）近似' : '') +
+      (bd.source === 'ths' ? ' · 5分钟窗口由本地采样计算' : '');
+    var metaNote = $('boardMetaNote');
+    if (metaNote) metaNote.textContent = metaText;
+    var chartTitle = $('boardTopTitle');
+    if (chartTitle) chartTitle.title = metaText;
+    // 来源胶囊：来源不是默认东财时，在筛选入口右侧给一个小标记，悬停/长按看口径说明
+    var srcTag = $('boardSrcTag');
+    if (srcTag) {
+      if (bd.source && bd.source !== 'eastmoney') {
+        srcTag.hidden = false;
+        srcTag.textContent = bd.source === 'tencent' ? '腾讯源' : '同花顺源';
+        srcTag.title = metaText;
+      } else {
+        srcTag.hidden = true;
+        srcTag.textContent = '';
+      }
+    }
+
+    var cardsHtml = '';
+    if (showing.length) {
+      cardsHtml = '<div class="groups-grid">' + showing.map(function (b, i) { return boardCardHtml(b, i === 0); }).join('') + '</div>';
+    } else {
+      cardsHtml = '<div class="card"><div class="empty">当前没有 ' + period + ' 分钟涨幅 ≥ ' + bd.threshold + '% 的板块</div></div>';
+    }
+    el.innerHTML = cardsHtml;
+    renderStrongestSummary(bd);
+    renderStockMovers(bd);
+    renderBoardNews();
+    renderNews(bd);
+
+    if (!top.length) { topEl.innerHTML = '<div class="empty">暂无数据</div>'; return; }
+    var rows = top.slice(0, 10).map(function (b, i) {
+      return '<tr><td class="num">' + (i + 1) + '</td>' +
+        '<td><b>' + esc(b.name) + '</b></td>' +
+        '<td>' + (b.type === 'concept' ? '概念' : '行业') + '</td>' +
+        '<td class="num up">' + fmtPct(b.gain) + '</td>' +
+        '<td class="num ' + clsPct(b.chg) + '">' + fmtPct(b.chg) + '</td>' +
+        '<td class="num"><span class="up">' + (b.up || 0) + '</span>/<span class="down">' + (b.down || 0) + '</span></td>' +
+        '<td>' + esc(b.leaderName || '-') + '</td>' +
+        '<td class="reason" title="' + esc(b.analysis || '') + '"><span class="reason-one">' + esc(b.analysis || '-') + '</span></td></tr>';
+    }).join('');
+    topEl.innerHTML = '<div class="scroll-tip">左右滑动查看全部列</div><table><thead><tr><th>#</th><th>板块</th><th>类型</th><th>' + period + '分钟</th><th>今日</th><th>涨/跌</th><th>领涨股</th><th>异动原因</th></tr></thead><tbody>' + rows + '</tbody></table>';
+  }
+
+  /* ---------------- 板块异动页内嵌的最新消息面 ---------------- */
+  function renderBoardNews() {
+    var box = $('boardNewsList');
+    if (!box) return;
+    var bd = state.boards;
+    var list = (bd && bd.latestNews) || [];
+    if (!list.length) {
+      box.innerHTML = '<div class="empty" style="padding:14px">暂无消息面数据</div>';
+      return;
+    }
+    box.innerHTML = list.slice(0, 6).map(newsRowHtml).join('');
+  }
+
+  /* ---------------- 异动消息面（独立面板：匹配 / 最新） ---------------- */
+  function collectMatchedNews(bd) {
+    var seen = {}, list = [];
+    (bd.moving || []).forEach(function (b) {
+      (b.news || []).forEach(function (n) {
+        var key = n.title || '';
+        if (key && !seen[key]) { seen[key] = true; list.push({ src: n.src || '', time: n.time || '', title: key, url: n.url || '', board: b.name }); }
+      });
+    });
+    return list;
+  }
+  function renderNews(bd) {
+    var box = $('newsList');
+    if (!box) return;
+    var d = state.data;
+    var matched = collectMatchedNews(bd);
+    var latest = (bd.latestNews || []).slice();
+    var list, fallback = false;
+    if (state.newsTab === 'matched') { list = matched; }
+    else { list = latest.slice(0, 30); }
+    var html = '';
+    if (state.newsTab === 'matched' && !list.length) {
+      html = '<div class="empty" style="padding:14px">暂未匹配到与异动板块直接相关的快讯，可切到「最新快讯」参考</div>';
+    } else if (!list.length) {
+      html = '<div class="empty" style="padding:14px">暂无消息面数据</div>';
+    } else {
+      if (fallback) html += '<div class="board-meta" style="margin-bottom:6px">暂未匹配到直接相关的快讯，以下为最新市场快讯：</div>';
+      html += list.slice(0, 30).map(newsRowHtml).join('');
+    }
+    box.innerHTML = html;
+    var newsItems = (bd.latestNews || []).slice(0, 8);
+    $('newsHint').textContent = '共 ' + latest.length + ' 条快讯 · 匹配 ' + matched.length + ' 条';
+  }
+
+  /* ============================ 事件 ============================ */
+  // ---------------- 视图切换（板块异动 / 异动消息面 / 涨跌停） ----------------
+  function switchView(v) {
+    if (['boards', 'news', 'pools'].indexOf(v) < 0) v = 'boards';
+    state.view = v;
+    Array.prototype.forEach.call(document.querySelectorAll('#segNav .seg-btn'), function (b) {
+      b.classList.toggle('active', b.getAttribute('data-view') === v);
+    });
+    document.querySelectorAll('.view').forEach(function (p) { p.classList.toggle('active', p.id === 'panel-' + v); });
+    try { window.scrollTo({ top: 0, behavior: 'instant' }); } catch (e) { window.scrollTo(0, 0); }
+    try { history.replaceState(null, '', '#' + v); } catch (e) { /* 忽略 */ }
+    if (v === 'boards') { applyBoardSub(state.boardSub); renderBoards(); loadBoards(false); }
+    if (v === 'news' && state.boards) renderNews(state.boards);
+    if (v === 'pools') { renderPoolStats(); renderPools(); }
+  }
+  $('segNav').addEventListener('click', function (e) {
+    var b = e.target.closest('.seg-btn'); if (!b) return;
+    switchView(b.getAttribute('data-view'));
+  });
+  $('poolSeg').addEventListener('click', function (e) {
+    var b = e.target.closest('button'); if (!b) return;
+    state.poolTab = b.getAttribute('data-pool') || 'zt';
+    renderPools();
+  });
+  $('poolBody').addEventListener('click', function (e) {
+    var row = e.target.closest('.stock-row'); if (!row) return;
+    openStock(row.getAttribute('data-code'));
+  });
+  // ---------------- 板块异动视图内分段（异动 / 涨幅榜 / 个股 / 消息） ----------------
+  function applyBoardSub(sub) {
+    if (['cards', 'top', 'stocks', 'news'].indexOf(sub) < 0) sub = 'cards';
+    state.boardSub = sub;
+    Array.prototype.forEach.call(document.querySelectorAll('#boardSubSeg .subseg-btn'), function (b) {
+      b.classList.toggle('active', b.getAttribute('data-sub') === sub);
+    });
+    var root = document.getElementById('panel-boards');
+    if (!root) return;
+    Array.prototype.forEach.call(root.children, function (el) {
+      if (!el.hasAttribute('data-sub')) return;  // 只切换视图直接子块，避免命中嵌套的 data-sub
+      el.classList.toggle('sub-hidden', el.getAttribute('data-sub') !== sub);
+    });
+  }
+  (function () {
+    var seg = $('boardSubSeg');
+    if (!seg) return;
+    seg.addEventListener('click', function (e) {
+      var b = e.target.closest('.subseg-btn'); if (!b) return;
+      applyBoardSub(b.getAttribute('data-sub'));
+    });
+  })();
+
+  function openStock(code) {
+    if (!code) return;
+    try { window.open('https://basic.10jqka.com.cn/' + encodeURIComponent(code) + '/', '_blank', 'noopener'); } catch (e) { /* 忽略 */ }
+  }
+
+  $('newsTabs').addEventListener('click', function (e) {
+    var btn = e.target.closest('.chip'); if (!btn) return;
+    state.newsTab = btn.getAttribute('data-news') || 'matched';
+    Array.prototype.forEach.call(this.querySelectorAll('.chip'), function (b) { b.classList.toggle('active', b === btn); });
+    if (state.boards) renderNews(state.boards);
+  });
+
+  $('soundBtn').addEventListener('click', function () {
+    state.sound = !state.sound;
+    this.textContent = (state.sound ? '提醒' : '静音');
+    this.style.opacity = state.sound ? '1' : '.6';
+  });
+  $('voiceBtn').addEventListener('click', function () {
+    state.voice = !state.voice;
+    state.voiceUnlocked = true;
+    try { localStorage.setItem('pulse_voice', state.voice ? '1' : '0'); } catch (e) { /* 忽略 */ }
+    updateVoiceBtn();
+    if (state.voice) { try { if ('speechSynthesis' in window) window.speechSynthesis.cancel(); } catch (e) { /* 忽略 */ } speakRaw('语音播报已开启'); }
+    else { try { if ('speechSynthesis' in window) window.speechSynthesis.cancel(); } catch (e) { /* 忽略 */ } }
+  });
+  document.addEventListener('pointerdown', function () { state.voiceUnlocked = true; ensureAudio(); }, true);
+
+  $('refreshBtn').addEventListener('click', function () { load(true); loadBoards(true); });
+
+
+  var timer = null;
+  function setupTimer() {
+    if (timer) clearInterval(timer);
+    timer = null;
+    if (!state.auto) return;
+    timer = setInterval(function () {
+      if (document.hidden) return;
+      var d = state.data;
+      if (!d || !d.isToday || d.phase === 'history') return;
+      load(false);
+      loadBoards(false);
+    }, state.interval);
+  }
+  setInterval(function () { $('clock').textContent = fmtLocalClock(); }, 1000);
+  document.addEventListener('visibilitychange', function () {
+    if (!document.hidden && state.auto && state.data && state.data.isToday) { load(false); loadBoards(false); }
+  });
+
+  try { if (localStorage.getItem('pulse_voice') === '1') state.voice = true; } catch (e) { /* 忽略 */ }
+  if ('speechSynthesis' in window) {
+    refreshVoice();
+    try { window.speechSynthesis.onvoiceschanged = refreshVoice; } catch (e) { /* 忽略 */ }
+  }
+  updateVoiceBtn();
+  state.sound = true;
+  try {
+    var hv = (location.hash || '').replace('#', '');
+    if (['boards', 'news', 'pools'].indexOf(hv) >= 0) switchView(hv);
+  } catch (e) { /* 忽略 */ }
+  setupTimer();
+  load(false);
+})();
+
+</script>
+</body>
+</html>
