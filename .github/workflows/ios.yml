@@ -49,6 +49,19 @@ jobs:
           /usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$APP/Info.plist"
           /usr/bin/lipo -info "$APP/StockPulse"
 
+          # 去掉 Assets.car 编译产物，改用散装 PNG 图标（与已装成功过的包同一机制）
+          rm -f "$APP/Assets.car"
+          PB="/usr/libexec/PlistBuddy"
+          $PB -c 'Delete :CFBundleIconName' "$APP/Info.plist" || true
+          $PB -c 'Delete :CFBundleIcons' "$APP/Info.plist" || true
+          $PB -c 'Delete :CFBundleIcons~ipad' "$APP/Info.plist" || true
+          $PB -c 'Add :CFBundleIcons dict' "$APP/Info.plist"
+          $PB -c 'Add :CFBundleIcons:CFBundlePrimaryIcon dict' "$APP/Info.plist"
+          $PB -c 'Add :CFBundleIcons:CFBundlePrimaryIcon:CFBundleIconFiles array' "$APP/Info.plist"
+          $PB -c 'Add :CFBundleIcons:CFBundlePrimaryIcon:CFBundleIconFiles:0 string AppIcon60x60' "$APP/Info.plist"
+          $PB -c 'Print :CFBundleIcons' "$APP/Info.plist"
+          ls -la "$APP"
+
           rm -rf Payload && mkdir -p Payload
           cp -R "$APP" Payload/
           zip -qry StockPulse-unsigned.ipa Payload
