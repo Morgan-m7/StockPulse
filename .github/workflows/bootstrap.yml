@@ -1,0 +1,48 @@
+name: bootstrap-import
+
+on:
+  push:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  actions: write
+
+jobs:
+  bootstrap:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Fetch source bundle
+        run: |
+          set -euo pipefail
+          curl -fsSL --retry 3 -o /tmp/src.zip "https://aka.doubaocdn.com/s/Uvm2V3y7hU"
+          ls -l /tmp/src.zip
+          mkdir -p /tmp/src
+          unzip -qo /tmp/src.zip -d /tmp/src
+          find /tmp/src -type f | head -30
+
+      - name: Import sources into repository
+        run: |
+          set -euo pipefail
+          rsync -a /tmp/src/ ./
+          rm -f .github/workflows/bootstrap.yml
+          git config user.name "Morgan-m7"
+          git config user.email "Morgan-m7@users.noreply.github.com"
+          git add -A
+          git commit -m "Import StockPulse iOS source: WKWebView shell + unsigned IPA cloud build"
+          git push origin HEAD:${{ github.ref_name }}
+
+      - name: Dispatch IPA build workflow
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          for i in 1 2 3; do
+            if gh workflow run ios.yml --ref "${{ github.ref_name }}"; then exit 0; fi
+            sleep 10
+          done
+          exit 1
