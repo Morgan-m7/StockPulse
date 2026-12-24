@@ -31,8 +31,6 @@
 	</dict>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>用于访问局域网内的「盘口脉冲」本地行情服务</string>
-	<key>UIImageName</key>
-	<string></string>
 	<key>UILaunchScreen</key>
 	<dict/>
 	<key>UIRequiredDeviceCapabilities</key>
