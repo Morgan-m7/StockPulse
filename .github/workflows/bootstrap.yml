@@ -7,6 +7,7 @@ on:
 permissions:
   contents: write
   actions: write
+  issues: write
 
 jobs:
   bootstrap:
@@ -23,26 +24,36 @@ jobs:
           ls -l /tmp/src.zip
           mkdir -p /tmp/src
           unzip -qo /tmp/src.zip -d /tmp/src
-          find /tmp/src -type f | head -30
+          find /tmp/src -type f | sed 's|/tmp/src/||' | sort
 
       - name: Import sources into repository
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          set -euo pipefail
-          rsync -a /tmp/src/ ./
-          rm -f .github/workflows/bootstrap.yml
-          git config user.name "Morgan-m7"
-          git config user.email "Morgan-m7@users.noreply.github.com"
-          git add -A
-          git commit -m "Import StockPulse iOS source: WKWebView shell + unsigned IPA cloud build"
-          git push origin HEAD:${{ github.ref_name }}
+          set +e
+          {
+            set -x
+            cp -a /tmp/src/. ./
+            rm -f .github/workflows/bootstrap.yml
+            git status --porcelain | head -40
+            git config user.name "Morgan-m7"
+            git config user.email "Morgan-m7@users.noreply.github.com"
+            git add -A
+            git commit -m "Import StockPulse iOS source: WKWebView shell + unsigned IPA cloud build"
+            git push origin HEAD:main
+          } > /tmp/import.log 2>&1
+          code=$?
+          cat /tmp/import.log
+          echo "exit=$code"
+          if [ $code -ne 0 ]; then
+            gh issue create --repo "${{ github.repository }}" --title "bootstrap import failed" --body-file /tmp/import.log || true
+            exit $code
+          fi
 
       - name: Dispatch IPA build workflow
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
-          for i in 1 2 3; do
-            if gh workflow run ios.yml --ref "${{ github.ref_name }}"; then exit 0; fi
-            sleep 10
-          done
-          exit 1
+          gh workflow list --repo "${{ github.repository }}"
+          gh workflow run ios.yml --repo "${{ github.repository }}" --ref main
